@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.7.6"
+SCRIPT_VERSION="2.7.7"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -170,6 +170,8 @@ check_version() {
                     UPDATE_TITLE="update-title"
                     ;;
             esac
+            sed -i '/^STATE=/d' "$CONFIG"
+            echo "STATE=\"$STATE\"" >> "$CONFIG"
             ;;
         do_install)
             case "$STATE" in
@@ -181,12 +183,6 @@ check_version() {
                               UP="update Hash?" ;;
                 UP_TO_DATE|*) echo -e "\n$GR[i] You are already on the latest version (${WH}v$SCRIPT_VERSION$DEV$GR).$NC\n"
                               UP="reinstall/overwrite anyway?" ;;
-            esac
-            ;;
-        web_check)
-            case "$STATE" in
-                OUTDATED|HASH_DIFF) return 1 ;;
-                OFFLINE|UP_TO_DATE|*) return 0 ;;
             esac
             ;;
         *)
@@ -689,8 +685,6 @@ do_update() {
     local TEMP_SIG="/tmp/wirelessreport.sh.sig"
     local TEMP_PUB="/tmp/wirelessreport.pub.$$"
 
-    rm -f "${REPORT_SCRIPT}.pub" # remove later
-
     if curl -sfL --retry 3 "$GITHUB" -o "$TEMP_SCRIPT" 2>/dev/null && [ -s "$TEMP_SCRIPT" ] && \
        curl -sfL --retry 3 "${GITHUB}.sig" -o "$TEMP_SIG" 2>/dev/null && [ -s "$TEMP_SIG" ]; then
 
@@ -792,26 +786,6 @@ last_check() {
         sed -i "s|^LAST_CHECK=.*|LAST_CHECK=\"$LAST_CHECK\"|" "$CONFIG"
     else
         echo "LAST_CHECK=\"$LAST_CHECK\"" >> "$CONFIG"
-    fi
-}
-
-do_webcheck() {
-    last_check
-    STATUS="UPTODATE"
-    if ! check_version web_check; then
-        if do_update; then
-            STATUS="UPDATED"
-            STATUS2="TO: v$REMOTE_VERSION"
-        else
-            STATUS="FAILED"
-        fi
-    fi
-    echo "$STATUS" > "$STATUS_FILE"
-    sys_log "Current: v$SCRIPT_VERSION$DEV Remote: v$REMOTE_VERSION Status: $STATUS $STATUS2"
-    if [ -f "$WEB_PAGE" ]; then
-        sed "s/<!-- WR_STATUS:[A-Z]* -->/<!-- WR_STATUS:$STATUS -->/" "$WEB_PAGE" > /tmp/wr_page.asp
-        [ -s /tmp/wr_page.asp ] && cat /tmp/wr_page.asp > "$WEB_PAGE"
-        rm -f /tmp/wr_page.asp
     fi
 }
 
@@ -3837,7 +3811,6 @@ cat <<HTML >> "$WEB_PAGE"
 <html>
 <head>
 <meta charset="UTF-8" />
-<!-- WR_STATUS:NONE -->
 <title>Wireless Report $SCRIPT_VERSION$VERSION_HASH</title>
 <link rel="shortcut icon" href="images/favicon.png">
 <link rel="icon" href="images/favicon.png">
@@ -5128,6 +5101,10 @@ cat <<HTML >> "$WEB_PAGE"
         </div>
     </div>
 <script>
+var WR_CONFIG = {
+    updateState: String("${STATE:-UP_TO_DATE}")
+};
+
 function initial() {
     show_menu();
 
@@ -5320,9 +5297,9 @@ function triggerRefresh() {
                 if (spans[2]) spans[2].innerText = "Devices: 0";
             }
 
-            document.querySelectorAll('.radio-temp-row').forEach(function(row) {
-                row.style.color = "#888888";
-                row.innerHTML = "2.4G: <span>--</span> 5G: <span>--</span> 6G: <span>--</span>";
+            document.querySelectorAll('.radio-temp-row').forEach(function(r) {
+                r.style.color = "#888888";
+                r.innerHTML = "2.4G: <span>--</span> 5G: <span>--</span> 6G: <span>--</span>";
             });
 
             var footerItems = document.querySelectorAll(colId + ' tfoot span, ' + colId + ' tfoot .fw-line');
@@ -5361,14 +5338,17 @@ function triggerRefresh() {
         btn.innerText = "Refreshing...";
         btn.classList.add('refresh-pulse');
     }
+
     var expires = new Date(Date.now() + 30000).toUTCString();
     document.cookie = "report_done=true; expires=" + expires + "; path=/";
 
-    applyService('start_report_restart')
+    applyService('start_report_restart');
 
     var scanTime = parseFloat("$JS_DIFF") || 5.0;
     var delay = Math.max(2500, Math.ceil((scanTime * 1000) + 1500));
-    setTimeout(function() { window.location.reload(); }, delay);
+    setTimeout(function() {
+        window.location.reload();
+    }, delay);
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -5515,51 +5495,53 @@ function toggleSecondaryRow() {
     }
 }
 
-function triggerUpdate(btn) {
-    if (btn) {
-        btn.innerText = "Checking...";
-        btn.classList.add('refresh-pulse');
+function triggerUpdate(btn, actionText) {
+    if (window._serviceBusy || window._reloading) {
+        return;
     }
-
-    applyService('start_report_update')
-
-    .then(function() { return waitForStatus(15, 400); })
-    .then(function(status) {
-        if (status === 'UPDATED') {
-        btn.innerText = "Updating...";
-        triggerRefresh(); }
-    })
-    .finally(function() {
-        setTimeout(function() {
+    var state = (typeof WR_CONFIG !== "undefined" && WR_CONFIG.updateState)
+        ? WR_CONFIG.updateState
+        : "UP_TO_DATE";
+    var isUpdateAction = (state === "OUTDATED" || state === "HASH_DIFF");
+    var serviceName = isUpdateAction ? "start_report_update" : "start_report_webcheck";
+    if (isUpdateAction && !window.confirm("Do you want to update to the latest version?")) {
+        return;
+    }
+    window._serviceBusy = true;
+    var originalText = btn ? btn.innerText : "";
+    if (btn) {
+        btn.innerText = actionText || (isUpdateAction ? "Updating..." : "Checking...");
+        btn.classList.add("refresh-pulse");
+    }
+    applyService(serviceName)
+        .then(function() {
+            setTimeout(function() {
+                if (window._updateWasPerformed) {
+                    window._reloading = true;
+                    window._updateWasPerformed = false;
+                    window.location.reload();
+                    return;
+                }
+                window._serviceBusy = false;
+                if (btn) {
+                    btn.innerText = isUpdateAction ? "Updated ↻" : "Up to Date ↻";
+                    setTimeout(function() {
+                        btn.classList.remove("refresh-pulse");
+                        btn.innerText = originalText || "Update ↻";
+                    }, 5000);
+                }
+                if (typeof triggerRefresh === "function") {
+                    triggerRefresh();
+                }
+            }, 3000);
+        })
+        .catch(function() {
+            window._serviceBusy = false;
             if (btn) {
-                btn.innerText = "Up to Date ↻";
-                triggerRefresh();
-                setTimeout(function() { btn.innerText = "Update ↻"; }, 5000);
+                btn.classList.remove("refresh-pulse");
+                btn.innerText = originalText || "Update ↻";
             }
-        }, 3000);
-    });
-}
-
-function waitForStatus(maxTries, ms) {
-    var n = 0;
-    return new Promise(function(resolve) {
-        (function tick() {
-            n++;
-            fetch(location.pathname + '?_=' + Date.now(), { cache: 'no-store' })
-            .then(function(r) { return r.text(); })
-            .then(function(html) {
-                var m = html.match(/WR_STATUS:([A-Z]+)/);
-                var s = m ? m[1] : '';
-                if (s === 'UPDATED' || s === 'UPTODATE' || s === 'FAILED') return resolve(s);
-                if (n >= maxTries) return resolve('NONE');
-                setTimeout(tick, ms);
-            })
-            .catch(function() {
-                if (n >= maxTries) resolve('NONE');
-                else setTimeout(tick, ms);
-            });
-        })();
-    });
+        });
 }
 
 function ipPadding() {
@@ -6258,10 +6240,16 @@ case "$1" in
         do_change_theme "$1"
         ;;
     *update)
-        do_webcheck
+        check_github
+        do_update
         ;;
     *utpulse*)
         do_uptime_pulse "$1"
+        ;;
+    *webcheck)
+        check_github
+        last_check
+        check_version update_box
         ;;
     *wirelessbackhaul)
         do_backhaul
