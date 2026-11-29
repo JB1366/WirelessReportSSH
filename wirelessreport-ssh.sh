@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.7.7"
+SCRIPT_VERSION="2.7.8"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -593,7 +593,7 @@ do_install() {
     if [ "$is_update" = "1" ]; then
 		echo -e "\n$BL[✓] Wireless Report SSH successfully installed.$NC"
 		curl -fsL "$COUNT1" >/dev/null 2>&1 &
-        sys_log "(v$REMOTE_VERSION) successfully installed."
+        sys_log "Shell Update: (v$REMOTE_VERSION) successfully installed."
         printf "\nPress $BL[Enter]$NC to apply changes & restart script..."
         read -r discard
 		exec "$REPORT_SCRIPT" install "$@"
@@ -699,7 +699,6 @@ do_update() {
 
             chmod 755 "$REPORT_SCRIPT" 2>/dev/null
             last_update
-            inject_menu
             return 0
         else
             echo -e "\n$RD[!] Signature verification failed! Aborting update.$NC"
@@ -803,6 +802,10 @@ ScriptUpdateFromAMTM() {
 		return 0
     fi
     return 1
+}
+
+webui_update() {
+    sys_log "WebUI Update: (v$REMOTE_VERSION) successfully installed."
 }
 
 inject_menu() {
@@ -3796,8 +3799,6 @@ web_update_time
 do_button_labels
 do_verify_signature
 
-SHOW_DAY=1
-JS_DIFF="${DIFF:-5.00}"
 printf "%b" "$RSSI_HIST_BUFFER" > "$NEW_HISTORY"
 mv "$NEW_HISTORY" "$HISTORY_DB"
 
@@ -5101,22 +5102,23 @@ cat <<HTML >> "$WEB_PAGE"
     </div>
 <script>
 var WR_CONFIG = {
+    rtimeEnabled: Number("${RTIME:-1}") || 0,
+    scanTime: parseFloat("${DIFF:-5.00}") || 5.0,
+    showDay: Number("${SHOW_DAY:-1}") || 0,
+    tableHeaders: Number("${TABLE_HEADERS:-1}") || 0,
     updateState: String("${STATE:-UP_TO_DATE}")
 };
 
 function initial() {
     show_menu();
-
     var savedView = localStorage.getItem('ssh_wifiReportView') || 'split';
     switchTab(savedView);
     if (localStorage.getItem('ssh_wifiReportPopoutOpen') === 'true') {
         openPopout();
     }
-
     var savedRate = localStorage.getItem('ssh_wifiReportAutoRefresh') || "0";
     document.getElementById('refresh-option').value = savedRate;
     initAutoRefresh(parseInt(savedRate));
-
     var ids = ['allTable', 'mainTable', 'nodeTable', 'popMainTable', 'popNodeTable'];
     ids.forEach(function(id) {
         var tableObj = document.getElementById(id);
@@ -5207,7 +5209,6 @@ function wrDateParts(date) {
 }
 
 const T_FMT = "${T_FMT#+}";
-const SHOW_DAY = ${SHOW_DAY:-1};
 function formatWithTFMT(fmt, routerDate) {
     const parts = wrDateParts(routerDate);
     if (!parts) return 'Router time unavailable';
@@ -5228,7 +5229,7 @@ function formatWithTFMT(fmt, routerDate) {
         "%p":  parts.hours >= 12 ? "PM" : "AM"
     };
     let timeStr = fmt.replace(/%-d|%-H|%-I|%Y|%m|%b|%d|%H|%I|%M|%S|%p/g, m => map[m]);
-    if (SHOW_DAY === 1) {
+    if (WR_CONFIG.showDay === 1) {
         timeStr = days[parts.weekDay] + ", " + timeStr;
     }
     return timeStr;
@@ -5248,102 +5249,107 @@ function updateLiveClock() {
 wrSetRouterClock("$(date "+%a, %d %b %Y %H:%M:%S %z")");
 setInterval(updateLiveClock, 1000);
 
+function loadTableHeaders() {
+    if (WR_CONFIG.tableHeaders !== 1) {
+        return;
+    }
+
+    var totalCountEl = document.querySelector('.total-count');
+    if (totalCountEl) {
+        totalCountEl.innerHTML = 'Total Wireless Devices: <span class="count-highlight" style="color: #000000;">0</span>';
+    }
+
+    var mainHeaderSpan = document.querySelector('#mainCol .section-header span');
+    if (mainHeaderSpan) {
+        mainHeaderSpan.className = "router-style pulse-active";
+        mainHeaderSpan.innerText = "Loading Main Router Devices...";
+    }
+
+    var nodeHeaderSpan = document.querySelector('#nodeCol .section-header span');
+    if (nodeHeaderSpan) {
+        nodeHeaderSpan.className = "router-style pulse-active";
+        nodeHeaderSpan.innerText = "Loading AiMesh Node Devices...";
+    }
+
+    var allHeaderSpan = document.querySelector('#allCol .section-header span');
+    if (allHeaderSpan) {
+        allHeaderSpan.className = "router-style pulse-active";
+        allHeaderSpan.innerText = "Loading All Devices...";
+    }
+
+    var timestampSpans = document.querySelectorAll('.section-header span:nth-child(3), .section-header span:last-child');
+    timestampSpans.forEach(function(span) {
+        if (span.innerText.includes("Updated:")) {
+            span.style.color = "#888888";
+            span.innerText = "Updated: --";
+        }
+    });
+
+    var columns = ['#mainCol', '#nodeCol', '#allCol'];
+    columns.forEach(function(colId) {
+        var row = document.querySelector(colId + ' .temp-load-row');
+        if (row) {
+            row.style.color = "#888888";
+            var spans = row.querySelectorAll(':scope > span');
+            if (spans[0]) spans[0].innerText = "CPU: --";
+            if (spans[1]) spans[1].innerText = "Load: --";
+            if (spans[2]) spans[2].innerText = "Devices: 0";
+        }
+
+        document.querySelectorAll(colId + ' .radio-temp-row').forEach(function(r) {
+            r.style.color = "#888888";
+            r.innerHTML = "2.4G: <span>--</span> 5G: <span>--</span> 6G: <span>--</span>";
+        });
+
+        var footerItems = document.querySelectorAll(colId + ' tfoot span, ' + colId + ' tfoot .fw-line');
+        footerItems.forEach(function(el) {
+            var text = el.textContent.trim();
+            if (text.startsWith("Uptime")) {
+                el.style.color = "#888888";
+                el.innerText = "Uptime: --";
+            } else if (text.startsWith("Reboot")) {
+                el.style.color = "#888888";
+                el.innerText = "Reboot: --";
+            } else if (text.startsWith("FW")) {
+                el.style.color = "#888888";
+                el.innerText = "FW: --";
+            }
+        });
+    });
+
+    var tableIds = ['mainTable', 'nodeTable', 'allTable'];
+    tableIds.forEach(function(id) {
+        var table = document.getElementById(id);
+        if (table && table.tBodies[0]) {
+            table.tBodies[0].innerHTML = '';
+        }
+    });
+
+    var rssiSpans = document.querySelectorAll('.rssi-quality-bar .rssi-font');
+    rssiSpans.forEach(function(span) {
+        span.style.color = "#000000";
+        span.innerText = "0";
+    });
+}
+
 var timeLeft = 0; var refreshTimer = null; var isRefreshing = false;
 function triggerRefresh() {
     if (isRefreshing) return;
     isRefreshing = true;
-
-    if ("$TABLE_HEADERS" === "1") {
-        var totalCountEl = document.querySelector('.total-count');
-        if (totalCountEl) {
-            totalCountEl.innerHTML = 'Total Wireless Devices: <span class="count-highlight" style="color: #000000;">0</span>';
-        }
-
-        var mainHeaderSpan = document.querySelector('#mainCol .section-header span');
-        if (mainHeaderSpan) {
-            mainHeaderSpan.className = "router-style pulse-active";
-            mainHeaderSpan.innerText = "Loading Main Router Devices...";
-        }
-
-        var nodeHeaderSpan = document.querySelector('#nodeCol .section-header span');
-        if (nodeHeaderSpan) {
-            nodeHeaderSpan.className = "router-style pulse-active";
-            nodeHeaderSpan.innerText = "Loading AiMesh Node Devices...";
-        }
-
-        var allHeaderSpan = document.querySelector('#allCol .section-header span');
-        if (allHeaderSpan) {
-            allHeaderSpan.className = "router-style pulse-active";
-            allHeaderSpan.innerText = "Loading All Devices...";
-        }
-
-        var timestampSpans = document.querySelectorAll('.section-header span:nth-child(3), .section-header span:last-child');
-        timestampSpans.forEach(function(span) {
-            if (span.innerText.includes("Updated:")) {
-                span.style.color = "#888888";
-                span.innerText = "Updated: --";
-            }
-        });
-
-        var columns = ['#mainCol', '#nodeCol', '#allCol'];
-        columns.forEach(function(colId) {
-            var row = document.querySelector(colId + ' .temp-load-row');
-            if (row) {
-                row.style.color = "#888888";
-                var spans = row.querySelectorAll(':scope > span');
-                if (spans[0]) spans[0].innerText = "CPU: --";
-                if (spans[1]) spans[1].innerText = "Load: --";
-                if (spans[2]) spans[2].innerText = "Devices: 0";
-            }
-
-            document.querySelectorAll('.radio-temp-row').forEach(function(r) {
-                r.style.color = "#888888";
-                r.innerHTML = "2.4G: <span>--</span> 5G: <span>--</span> 6G: <span>--</span>";
-            });
-
-            var footerItems = document.querySelectorAll(colId + ' tfoot span, ' + colId + ' tfoot .fw-line');
-            footerItems.forEach(function(el) {
-                var text = el.textContent.trim();
-                if (text.startsWith("Uptime")) {
-                    el.style.color = "#888888";
-                    el.innerText = "Uptime: --";
-                } else if (text.startsWith("Reboot")) {
-                    el.style.color = "#888888";
-                    el.innerText = "Reboot: --";
-                } else if (text.startsWith("FW")) {
-                    el.style.color = "#888888";
-                    el.innerText = "FW: --";
-                }
-            });
-        });
-
-        var tableIds = ['mainTable', 'nodeTable', 'allTable'];
-        tableIds.forEach(function(id) {
-            var table = document.getElementById(id);
-            if (table && table.tBodies[0]) {
-                table.tBodies[0].innerHTML = '';
-            }
-        });
-
-        var rssiSpans = document.querySelectorAll('.rssi-quality-bar .rssi-font');
-        rssiSpans.forEach(function(span) {
-            span.style.color = "#000000";
-            span.innerText = "0";
-        });
+    if (typeof loadTableHeaders === "function") {
+        loadTableHeaders();
     }
-
     var btn = document.querySelector('.button-trigger');
     if (btn) {
         btn.innerText = "Refreshing...";
         btn.classList.add('refresh-pulse');
     }
-
     var expires = new Date(Date.now() + 30000).toUTCString();
     document.cookie = "report_done=true; expires=" + expires + "; path=/";
 
     applyService('start_report_restart');
 
-    var scanTime = parseFloat("$JS_DIFF") || 5.0;
+    var scanTime = WR_CONFIG.scanTime;
     var delay = Math.max(2500, Math.ceil((scanTime * 1000) + 1500));
     setTimeout(function() {
         window.location.reload();
@@ -5352,7 +5358,6 @@ function triggerRefresh() {
 
 document.addEventListener('DOMContentLoaded', function() {
     // Right-click listener for resetting stats
-    var rtimeEnabled = ("$RTIME" === "1");
     if (!rtimeEnabled) return;
     var triggerBtn = document.querySelector('.button-trigger');
     if (triggerBtn) {
@@ -5498,9 +5503,7 @@ function triggerUpdate(btn, actionText) {
     if (window._serviceBusy || window._reloading) {
         return;
     }
-    var state = (typeof WR_CONFIG !== "undefined" && WR_CONFIG.updateState)
-        ? WR_CONFIG.updateState
-        : "UP_TO_DATE";
+    var state = WR_CONFIG.updateState;
     var isUpdateAction = (state === "OUTDATED" || state === "HASH_DIFF");
     var serviceName = isUpdateAction ? "start_report_update" : "start_report_webcheck";
     if (isUpdateAction && !window.confirm("Do you want to update to the latest version?")) {
@@ -5512,6 +5515,7 @@ function triggerUpdate(btn, actionText) {
         btn.innerText = actionText || (isUpdateAction ? "Updating..." : "Checking...");
         btn.classList.add("refresh-pulse");
     }
+
     applyService(serviceName)
         .then(function() {
             setTimeout(function() {
@@ -6240,6 +6244,7 @@ case "$1" in
         ;;
     *update)
         check_github
+        webui_update
         do_update
         ;;
     *utpulse*)
