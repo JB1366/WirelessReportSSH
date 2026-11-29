@@ -5253,30 +5253,25 @@ function loadTableHeaders() {
     if (WR_CONFIG.tableHeaders !== 1) {
         return;
     }
-
     var totalCountEl = document.querySelector('.total-count');
     if (totalCountEl) {
         totalCountEl.innerHTML = 'Total Wireless Devices: <span class="count-highlight" style="color: #000000;">0</span>';
     }
-
     var mainHeaderSpan = document.querySelector('#mainCol .section-header span');
     if (mainHeaderSpan) {
         mainHeaderSpan.className = "router-style pulse-active";
         mainHeaderSpan.innerText = "Loading Main Router Devices...";
     }
-
     var nodeHeaderSpan = document.querySelector('#nodeCol .section-header span');
     if (nodeHeaderSpan) {
         nodeHeaderSpan.className = "router-style pulse-active";
         nodeHeaderSpan.innerText = "Loading AiMesh Node Devices...";
     }
-
     var allHeaderSpan = document.querySelector('#allCol .section-header span');
     if (allHeaderSpan) {
         allHeaderSpan.className = "router-style pulse-active";
         allHeaderSpan.innerText = "Loading All Devices...";
     }
-
     var timestampSpans = document.querySelectorAll('.section-header span:nth-child(3), .section-header span:last-child');
     timestampSpans.forEach(function(span) {
         if (span.innerText.includes("Updated:")) {
@@ -5284,7 +5279,6 @@ function loadTableHeaders() {
             span.innerText = "Updated: --";
         }
     });
-
     var columns = ['#mainCol', '#nodeCol', '#allCol'];
     columns.forEach(function(colId) {
         var row = document.querySelector(colId + ' .temp-load-row');
@@ -5295,12 +5289,10 @@ function loadTableHeaders() {
             if (spans[1]) spans[1].innerText = "Load: --";
             if (spans[2]) spans[2].innerText = "Devices: 0";
         }
-
         document.querySelectorAll(colId + ' .radio-temp-row').forEach(function(r) {
             r.style.color = "#888888";
             r.innerHTML = "2.4G: <span>--</span> 5G: <span>--</span> 6G: <span>--</span>";
         });
-
         var footerItems = document.querySelectorAll(colId + ' tfoot span, ' + colId + ' tfoot .fw-line');
         footerItems.forEach(function(el) {
             var text = el.textContent.trim();
@@ -5316,7 +5308,6 @@ function loadTableHeaders() {
             }
         });
     });
-
     var tableIds = ['mainTable', 'nodeTable', 'allTable'];
     tableIds.forEach(function(id) {
         var table = document.getElementById(id);
@@ -5324,7 +5315,6 @@ function loadTableHeaders() {
             table.tBodies[0].innerHTML = '';
         }
     });
-
     var rssiSpans = document.querySelectorAll('.rssi-quality-bar .rssi-font');
     rssiSpans.forEach(function(span) {
         span.style.color = "#000000";
@@ -5418,9 +5408,8 @@ window.addEventListener('DOMContentLoaded', function() {
     }
 });
 
-// Only needed for button hover
 document.addEventListener('mouseover', function(e) {
-    // Handle <select>
+    // Only needed for button hover // Handle <select>
     const sel = e.target.closest('select[data-status]');
     if (sel && !sel.dataset.hovering) {
         const placeholder = sel.options[0];
@@ -5463,20 +5452,6 @@ document.addEventListener('mouseout', function(e) {
     }
 });
 
-function applyService(service) {
-    const currentPage = window.location.pathname.replace(/^\//, '');
-
-    const body = 'action_mode=apply&rc_service=' + service +
-                 '&current_page=' + encodeURIComponent(currentPage) +
-                 '&next_page=' + encodeURIComponent(currentPage);
-
-    return fetch('/apply.cgi', {
-        method: 'POST',
-        body: body
-    });
-    // applyService('start_report_service')
-}
-
 var optionsTimeout = null;
 function toggleSecondaryRow() {
     var secondaryRow = document.getElementById('secondaryButtonRow');
@@ -5499,6 +5474,18 @@ function toggleSecondaryRow() {
     }
 }
 
+function applyService(service) {
+    // applyService('start_report_service')
+    const currentPage = window.location.pathname.replace(/^\//, '');
+    const body = 'action_mode=apply&rc_service=' + service +
+                 '&current_page=' + encodeURIComponent(currentPage) +
+                 '&next_page=' + encodeURIComponent(currentPage);
+    return fetch('/apply.cgi', {
+        method: 'POST',
+        body: body
+    });
+}
+
 function triggerUpdate(btn, actionText) {
     if (window._serviceBusy || window._reloading) {
         return;
@@ -5515,7 +5502,6 @@ function triggerUpdate(btn, actionText) {
         btn.innerText = actionText || (isUpdateAction ? "Updating..." : "Checking...");
         btn.classList.add("refresh-pulse");
     }
-
     applyService(serviceName)
         .then(function() {
             setTimeout(function() {
