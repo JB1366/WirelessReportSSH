@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.7.8"
+SCRIPT_VERSION="2.7.9"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -40,7 +40,6 @@ PROFILE_ADD="/jffs/configs/profile.add"
 NEW_HISTORY="/tmp/rssi_new.db"
 YAZ_CACHE="/tmp/yaz_cache.tmp"
 ARP_CACHE="/tmp/arp_cache.tmp"
-STATUS_FILE="/tmp/update_status.log"
 KNOWN_CACHE="/tmp/known_macs.cache"
 HISTORY_CACHE="/tmp/rssi_history.cache"
 LEASES_CACHE="/tmp/dnsmasq_leases.cache"
@@ -328,18 +327,6 @@ printr() {
 
 printb() {
     menu_buffer="${menu_buffer}$B_COLOR$1$NC\n"
-}
-
-printb_auto() {
-    local type="$1"
-    local w="$MB"
-    local bar
-    bar=$(awk -v len="$w" 'BEGIN {s=""; for(i=0; i<len; i++) s=s "═"; print s}')
-    case "$type" in
-        top) menu_buffer="${menu_buffer}${B_COLOR}╔${bar}╗${NC}\n" ;;
-        mid) menu_buffer="${menu_buffer}${B_COLOR}╠${bar}╣${NC}\n" ;;
-        btm) menu_buffer="${menu_buffer}${B_COLOR}╚${bar}╝${NC}\n" ;;
-    esac
 }
 
 get_main_fw() {
@@ -5348,7 +5335,7 @@ function triggerRefresh() {
 
 document.addEventListener('DOMContentLoaded', function() {
     // Right-click listener for resetting stats
-    if (!rtimeEnabled) return;
+    if (!WR_CONFIG.rtimeEnabled) return;
     var triggerBtn = document.querySelector('.button-trigger');
     if (triggerBtn) {
         triggerBtn.addEventListener('contextmenu', function(e) {
