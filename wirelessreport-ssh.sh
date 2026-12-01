@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.7.9"
+SCRIPT_VERSION="2.8.0"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -413,7 +413,7 @@ get_usb() {
         if [ -n "$ROOT_PATH" ]; then
             USB_PATH="$ROOT_PATH/wirelessreport-ssh"
         else
-            USB_PATH="$CONFIG_DIR/data"
+            USB_PATH="$INSTALL_DIR/data"
         fi
     fi
 
@@ -797,7 +797,7 @@ webui_update() {
 }
 
 inject_menu() {
-	source /usr/sbin/helper.sh
+	. /usr/sbin/helper.sh
     TAB_LABEL="Wireless Report SSH"
 
     if [ -n "$INSTALLED_PAGE" ]; then
@@ -1826,7 +1826,7 @@ go_developer() {
         printm "  $N5  Unmount/Remove WR TAB/Menu  --> $B_COLOR$INSTALLED_PAGE$NC"
         printm "  $N6  View menuTree - /tmp/menuTree.js"
         printb "╠═════════════════════════════════════════════════════════════╣"
-        printm "  $N7  View CONGIG - webui-ssh.conf"
+        printm "  $N7  View CONFIG - webui-ssh.conf"
         printm "  $N8  View profile.add - /jffs/configs/profile.add"
         printm "  $N9  View services-start - /jffs/scripts/services-start"
         printm "  $N10 View service-event - /jffs/scripts/service-event"
@@ -1908,7 +1908,7 @@ go_developer() {
                         umount -l "/www/user/$INSTALLED_PAGE" >/dev/null 2>&1
                         rm -f /www/user/"${INSTALLED_PAGE}" >/dev/null 2>&1
                         rm -f "/www/user/${INSTALLED_PAGE%.asp}.title" >/dev/null 2>&1
-                        rm -f "$WEB_PAGE" /dev/null 2>&1
+                        rm -f "$WEB_PAGE" >/dev/null 2>&1
                         sed -i '/^INSTALLED_PAGE=/d' "$CONFIG" >/dev/null 2>&1
                     fi
                     INSTALLED_PAGE=""
@@ -2932,7 +2932,7 @@ get_band() {
         # Tri-Band Mapping
         # Models: GT-AXE11000, RT-AXE7800, GS-BE12000, GS-BE18000, GT-BE19000
         #         RT-BE92U, RT-BE96U, RT-BE9700, BT6, ET8, ET9, ET12
-        *AXE11000*|*AXE7800*|*BE12000*|*BE18000*|*BE19000*|*BE92U*|*BE96U*|*BE9700*|*BT6*|*BT8*|*ET8*|*ET9*|*ET12*)
+        *AXE11000*|*AXE7800*|*BE12000*|*BE18000*|*BE19000*|*BE92U*|*BE96U*|*BE9700*|*BT6*|*ET8*|*ET9*|*ET12*)
             case "$iface" in
                 wl0*) Label="2.4G" ;;
                 wl1*) Label="5G" ;;
