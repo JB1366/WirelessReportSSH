@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.7.9"
+SCRIPT_VERSION="2.8.0"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -103,7 +103,7 @@ install_menu() {
             selection no-e no-z
             case "$choice" in
                 1) do_install; break ;;
-                2|3|4|5|6|7|8|9|10|11)
+                2|3|4|5|6|7|8|9|10)
                     froze || continue
                     case "$choice" in
                         2) do_uninstall ;;
@@ -1601,9 +1601,9 @@ set_ip_padding() {
 do_ippadding() {
     local num=${1##*ippadding}
     case $num in
-        1) NEW_PAD="2" ;;
+        1) NEW_PAD="0" ;;
         2) NEW_PAD="1" ;;
-        3) NEW_PAD="0" ;;
+        3) NEW_PAD="2" ;;
         *) return 1 ;;
     esac
     if grep -q "IPPAD=" "$CONFIG"; then
@@ -4290,8 +4290,8 @@ cat <<HTML >> "$WEB_PAGE"
         flex-direction: column;
         align-items: center;
         gap: 10px;
-        margin-top: 10px;
-        margin-bottom: 10px;
+        margin-top: 2px;
+        margin-bottom: 2px;
         border-top: none;
         padding-top: 0;
     }
@@ -4507,7 +4507,7 @@ cat <<HTML >> "$WEB_PAGE"
 
     .uptime-row .fw-line {
         display: block;
-        margin-top: 2px;
+        margin-top: 4px;
     }
 
     .temp-style {
@@ -4903,16 +4903,15 @@ cat <<HTML >> "$WEB_PAGE"
                                 <span class="update-box">$HOVER_TEXT</span>
                             </div>
                             <button id="btnOptionsToggle" class="button-tables" onclick="toggleSecondaryRow()">⚙</button>
-                            </div>
                             <div id="secondaryButtonRow" class="top-buttons-secondary" style="display: none;">
                                 <div class="button-row">
                                     <button class="button-tables" onclick="runtimeTracking(this)">$RN_LABEL ☰</button>
                                     <button class="button-tables" data-status="$HN_STATUS" onclick="hostColor(this)">Hostname ▤</button>
                                     <select id="webPadding" onchange="ipPadding()" class="button-tables" data-status="$IP_STATUS">
                                         <option selected disabled hidden>IP Padding ⇥</option>
-                                        <option value="1">Last 2 Octets</option>
+                                        <option value="1">Disabled</option>
                                         <option value="2">Last Octet</option>
-                                        <option value="3">Disabled</option>
+                                        <option value="3">Last 2 Octets</option>
                                     </select>
                                     <button class="button-tables" onclick="rssiHistory(this)">$RS_LABEL ⇵</button>
                                     <button class="button-tables" onclick="openPopout()" $ROUTER_ONLY>Popout View ◫</button>
