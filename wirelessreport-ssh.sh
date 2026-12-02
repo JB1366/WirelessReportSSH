@@ -796,6 +796,7 @@ ScriptUpdateFromAMTM() {
 }
 
 webui_update() {
+    curl -fsL "$COUNT1" >/dev/null 2>&1 &
     sys_log "WebUI Update: (v$REMOTE_VERSION) successfully installed."
 }
 
