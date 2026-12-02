@@ -413,7 +413,7 @@ get_usb() {
         if [ -n "$ROOT_PATH" ]; then
             USB_PATH="$ROOT_PATH/wirelessreport-ssh"
         else
-            USB_PATH="$CONFIG_DIR/data"
+            USB_PATH="$INSTALL_DIR/data"
         fi
     fi
 
@@ -426,44 +426,47 @@ get_usb() {
     ERROR_LOG="$USB_PATH/ssh_error.log"
 }
 
-do_hash_check() {
-    local file="$1" hash=""
-    [ -f "$file" ] || return 1
-    if command -v sha256sum >/dev/null 2>&1; then
-        hash=$(sha256sum "$file" 2>/dev/null | awk '{print $1}')
-    elif command -v busybox >/dev/null 2>&1 && busybox sha256sum "$file" >/dev/null 2>&1; then
-        hash=$(busybox sha256sum "$file" 2>/dev/null | awk '{print $1}')
-    elif command -v openssl >/dev/null 2>&1; then
-        hash=$(openssl dgst -sha256 "$file" 2>/dev/null | awk '{print $NF}')
-    fi
-    [ "${#hash}" -eq 64 ] || return 1
-    printf '%s\n' "$hash"
-}
-
 check_github() {
+    local remote_tmp rc=1
     case "$BRANCH" in 1) BRANCH_NAME="Development"; DEV="D" ;; *) BRANCH_NAME="main"; DEV="" ;; esac
     GITHUB="https://raw.githubusercontent.com/JB1366/WirelessReportSSH/$BRANCH_NAME/wirelessreport-ssh.sh"
-    REMOTE_TMP="/tmp/wr_remote.tmp"; LOCAL_HASH=""; REMOTE_HASH=""
-    if curl -sfL --retry 3 "$GITHUB" -o "$REMOTE_TMP" 2>/dev/null && [ -s "$REMOTE_TMP" ]; then
-        REMOTE_VERSION=$(grep "SCRIPT_VERSION=" "$REMOTE_TMP" | head -n 1 | cut -d'"' -f2 | tr -cd '0-9.')
-        LOCAL_HASH=$(do_hash_check "$REPORT_SCRIPT" 2>/dev/null)
-        REMOTE_HASH=$(do_hash_check "$REMOTE_TMP" 2>/dev/null)
-        if [ -z "$LOCAL_HASH" ] || [ -z "$REMOTE_HASH" ]; then
+    remote_tmp="/tmp/wr_remote.$$.tmp"
+    REMOTE_VERSION=""; LOCAL_HASH=""; REMOTE_HASH=""
+
+    if curl -sfL --connect-timeout 5 --max-time 15 --retry 3 "$GITHUB" -o "$remote_tmp" 2>/dev/null && [ -s "$remote_tmp" ]; then
+        REMOTE_VERSION=$(awk -F'"' '/^SCRIPT_VERSION="/ { gsub(/[^0-9.]/, "", $2); print $2; exit }' "$remote_tmp")
+        if [ -n "$REMOTE_VERSION" ]; then
+            rc=0
             if [ -f "$REPORT_SCRIPT" ]; then
-                if cmp -s "$REPORT_SCRIPT" "$REMOTE_TMP"; then
-                    LOCAL_HASH="same"
-                    REMOTE_HASH="same"
+                if cmp -s "$REPORT_SCRIPT" "$REPORT_SCRIPT" >/dev/null 2>&1; then
+                    if cmp -s "$REPORT_SCRIPT" "$remote_tmp" >/dev/null 2>&1; then
+                        LOCAL_HASH="same"; REMOTE_HASH="same"
+                    else
+                        LOCAL_HASH="local"; REMOTE_HASH="remote"
+                    fi
                 else
-                    LOCAL_HASH="local"
-                    REMOTE_HASH="remote"
+                    LOCAL_HASH=$(do_hash_check "$REPORT_SCRIPT" 2>/dev/null)
+                    REMOTE_HASH=$(do_hash_check "$remote_tmp" 2>/dev/null)
+                    if [ -z "$LOCAL_HASH" ] || [ -z "$REMOTE_HASH" ]; then
+                        LOCAL_HASH=""; REMOTE_HASH=""
+                    fi
                 fi
             fi
         fi
-    else
-        REMOTE_VERSION=""
-        REMOTE_HASH=""
     fi
-    rm -f "$REMOTE_TMP"
+
+    rm -f "$remote_tmp"
+    return "$rc"
+}
+
+do_hash_check() {
+    local file="$1" hash=""
+    [ -f "$file" ] || return 1
+    hash=$(sha256sum "$file" 2>/dev/null | awk '{print $1}')
+    [ "${#hash}" -eq 64 ] || hash=$(busybox sha256sum "$file" 2>/dev/null | awk '{print $1}')
+    [ "${#hash}" -eq 64 ] || hash=$(openssl dgst -sha256 "$file" 2>/dev/null | awk '{print $NF}')
+    [ "${#hash}" -eq 64 ] || return 1
+    printf '%s\n' "$hash"
 }
 
 ssh_init () {
@@ -797,7 +800,7 @@ webui_update() {
 }
 
 inject_menu() {
-	source /usr/sbin/helper.sh
+	. /usr/sbin/helper.sh
     TAB_LABEL="Wireless Report SSH"
 
     if [ -n "$INSTALLED_PAGE" ]; then
@@ -1826,7 +1829,7 @@ go_developer() {
         printm "  $N5  Unmount/Remove WR TAB/Menu  --> $B_COLOR$INSTALLED_PAGE$NC"
         printm "  $N6  View menuTree - /tmp/menuTree.js"
         printb "╠═════════════════════════════════════════════════════════════╣"
-        printm "  $N7  View CONGIG - webui-ssh.conf"
+        printm "  $N7  View CONFIG - webui-ssh.conf"
         printm "  $N8  View profile.add - /jffs/configs/profile.add"
         printm "  $N9  View services-start - /jffs/scripts/services-start"
         printm "  $N10 View service-event - /jffs/scripts/service-event"
@@ -1908,7 +1911,7 @@ go_developer() {
                         umount -l "/www/user/$INSTALLED_PAGE" >/dev/null 2>&1
                         rm -f /www/user/"${INSTALLED_PAGE}" >/dev/null 2>&1
                         rm -f "/www/user/${INSTALLED_PAGE%.asp}.title" >/dev/null 2>&1
-                        rm -f "$WEB_PAGE" /dev/null 2>&1
+                        rm -f "$WEB_PAGE" >/dev/null 2>&1
                         sed -i '/^INSTALLED_PAGE=/d' "$CONFIG" >/dev/null 2>&1
                     fi
                     INSTALLED_PAGE=""
@@ -2932,7 +2935,7 @@ get_band() {
         # Tri-Band Mapping
         # Models: GT-AXE11000, RT-AXE7800, GS-BE12000, GS-BE18000, GT-BE19000
         #         RT-BE92U, RT-BE96U, RT-BE9700, BT6, ET8, ET9, ET12
-        *AXE11000*|*AXE7800*|*BE12000*|*BE18000*|*BE19000*|*BE92U*|*BE96U*|*BE9700*|*BT6*|*BT8*|*ET8*|*ET9*|*ET12*)
+        *AXE11000*|*AXE7800*|*BE12000*|*BE18000*|*BE19000*|*BE92U*|*BE96U*|*BE9700*|*BT6*|*ET8*|*ET9*|*ET12*)
             case "$iface" in
                 wl0*) Label="2.4G" ;;
                 wl1*) Label="5G" ;;
@@ -4484,7 +4487,7 @@ cat <<HTML >> "$WEB_PAGE"
         display: block;
         font-size: 14px;
         color: #f2f2f7;
-        margin-top: 8px;
+        margin-top: 2px;
         font-weight: bold;
         white-space: normal;
         width: 100%;
@@ -4493,7 +4496,7 @@ cat <<HTML >> "$WEB_PAGE"
 
     .radio-temp-spacer {
         display: block;
-        height: 6px;
+        height: 2px;
     }
 
     .uptime-row {
@@ -4504,7 +4507,7 @@ cat <<HTML >> "$WEB_PAGE"
 
     .uptime-row .fw-line {
         display: block;
-        margin-top: 8px;
+        margin-top: 2px;
     }
 
     .temp-style {
@@ -4525,7 +4528,7 @@ cat <<HTML >> "$WEB_PAGE"
     }
 
     .uptime-style > span + span {
-        margin-top: 5px;
+        margin-top: 2px;
     }
 
     .stat-cool {
