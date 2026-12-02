@@ -4484,7 +4484,7 @@ cat <<HTML >> "$WEB_PAGE"
         display: block;
         font-size: 14px;
         color: #f2f2f7;
-        margin-top: 8px;
+        margin-top: 2px;
         font-weight: bold;
         white-space: normal;
         width: 100%;
@@ -4493,7 +4493,7 @@ cat <<HTML >> "$WEB_PAGE"
 
     .radio-temp-spacer {
         display: block;
-        height: 6px;
+        height: 2px;
     }
 
     .uptime-row {
@@ -4504,7 +4504,7 @@ cat <<HTML >> "$WEB_PAGE"
 
     .uptime-row .fw-line {
         display: block;
-        margin-top: 8px;
+        margin-top: 2px;
     }
 
     .temp-style {
@@ -4525,7 +4525,7 @@ cat <<HTML >> "$WEB_PAGE"
     }
 
     .uptime-style > span + span {
-        margin-top: 5px;
+        margin-top: 2px;
     }
 
     .stat-cool {
