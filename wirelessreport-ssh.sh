@@ -912,6 +912,8 @@ do_uninstall() {
 	fi
 
     sed -i "\|$REPORT_SCRIPT|d" "$PROFILE_ADD" "$SS_FILE" "$SE_FILE" 2>/dev/null
+    sed -i "\|# sshpairs|d" "$SS_FILE" 2>/dev/null
+    sed -i "\|# known_hosts|d" "$SS_FILE" 2>/dev/null
     rm -rf "$INSTALL_DIR" "$WEB_PAGE" 2>/dev/null
     case "$USB_PATH" in *wirelessreport-ssh*) rm -rf "$USB_PATH" 2>/dev/null ;; esac
 
@@ -921,15 +923,10 @@ do_uninstall() {
         echo -e "\n$YL[!] RSS Keys and Fingerprints preserved in /jffs/.ssh$NC"
     fi
 
-    unset MAIN_COLOR NODE_COLORS REPORT_UNIT THEME RTIME RTIME_LOG BACKHAUL PULSE_MINS IPPAD HOSTNAME_COLOR SSH_KEY RADIO_TEMPS
-    unset TABLE_HEADERS RS_HIST RS_HIST_ENTRIES RS_HIST_DATE CUR_RS_HIST CUR_ENTRIES CUR_DATE BRANCH INJECT uninstall_script SHOW_FW
-
 	echo -e "\n$GR[+] Success: Wireless Report SSH uninstalled.$NC"
     curl -fsL "$COUNT3" >/dev/null 2>&1 &
-    sys_log "(v$SCRIPT_VERSION) successfully uninstalled."
-	restart_httpd
-    ssh_init; device_default_colors
-    pause
+    sys_log "(v$SCRIPT_VERSION) successfully uninstalled.\n\n"
+	exit 0
 }
 
 set_temp_date() {
@@ -2082,7 +2079,15 @@ get_ssh_keys() {
             read -r update
             case "$update" in y|Y) break ;; n|N) return 0 ;; *) freeze 2 ;; esac
         done
-        echo -e "\n$GR[!] Linking and configuring...$NC"
+        echo -e "\n$GR[!] Linking and configuring...$NC\n"
+        echo -e "\n$GR[+] Public key to enter in WebUI:$NC\n"
+        if [ -f "/jffs/.ssh/id_dropbear" ]; then
+            dropbearkey -y -f "/jffs/.ssh/id_dropbear" | grep "^ssh-rsa"
+        elif [ -f "/jffs/.ssh/id_dropbear.pub" ]; then
+            cat "/jffs/.ssh/id_dropbear.pub"
+        elif [ -f "$SSH_KEY" ]; then
+            dropbearkey -y -f "$SSH_KEY" | grep "^ssh-rsa"
+        fi
 	fi
 
     if [ ! -f "/jffs/.ssh/id_dropbear" ]; then
@@ -2102,36 +2107,34 @@ get_ssh_keys() {
     echo -e "\n$BL[i] Copying /jffs/.ssh/id_dropbear to /root/.ssh/id_dropbear$NC\n"
     SSH_KEY="/root/.ssh/id_dropbear"
 
-    local pub_key=$(dropbearkey -y -f "/root/.ssh/id_dropbear" | grep "^ssh-rsa")
-    local current_keys=$(nvram get sshd_authkeys)
-	local combined_keys=$(printf "%s\n%s" "$current_keys" "$pub_key" | sed '/^$/d' | sort -u)
-
-    echo -e "$GR[+] Injecting Key into NVRAM...$NC\n"
-    nvram set sshd_authkeys="$combined_keys"
-    nvram commit
-	nvram get sshd_authkeys > /root/.ssh/authorized_keys
-    chmod 600 /root/.ssh/authorized_keys
-
     if [ ! -f "$SS_FILE" ]; then echo "#!/bin/sh" > "$SS_FILE" && chmod 755 "$SS_FILE"; fi
     if ! grep -q "id_dropbear" "$SS_FILE"; then
-        echo -e "\n$GR[+] Adding RSA Key to services-start for persistence on reboots...$NC"
-		echo -e "\n$GR[+] Adding known_hosts to services-start...$NC\n"
-        echo "cp /jffs/.ssh/id_dropbear /tmp/home/root/.ssh/id_dropbear # sshpairs" >> "$SS_FILE"
-        echo "cp /jffs/.ssh/known_hosts /tmp/home/root/.ssh/known_hosts # sshpairs persistence" >> "$SS_FILE"
+        echo -e "\n$GR[+] Adding RSA Key to services-start for persistence on reboots...$NC\n"
+        echo "cp /jffs/.ssh/id_dropbear /tmp/home/root/.ssh/id_dropbear # sshpairs persistence" >> "$SS_FILE"
+    fi
+    if ! grep -q "known_hosts" "$SS_FILE"; then
+        echo -e "\n$GR[+] Adding known_hosts to services-start for persistence on reboots...$NC\n"
+        echo "cp /jffs/.ssh/known_hosts /tmp/home/root/.ssh/known_hosts # known_hosts persistence" >> "$SS_FILE"
     fi
 
-    echo -e "$B_COLOR═══════════════════════════════════════════════════════════════"
-	echo -e "$NC                     ACTION REQUIRED NOW                            "
-    echo -e "$B_COLOR═══════════════════════════════════════════════════════════════"
-    echo -e "                                                                       "
-	echo -e "[*] STEP 1: Go to Asus WebGUI > AiMesh > Management                    "
-	echo -e "[*] STEP 2: Click 'Reboot Node' for each node\n                        "
-	echo -e "$YL[!] Dont press [Enter] until Nodes are confirmed back online.\n     "
-	echo -e "$BL[*] TIP: If a node is missing after authentication,                 "
-	echo -e "$BL[*]      use option #7 to reauthenticate. $NC                       "
-	printf "\n[*] Press $BL[ENTER]$NC to begin authentication check...              "
-    read -r discard
-	node_auth
+    echo -e "$B_COLOR═══════════════════════════════════════════════════════════════$NC"
+    echo -e "                     ACTION REQUIRED NOW"
+    echo -e "$B_COLOR═══════════════════════════════════════════════════════════════$NC"
+    echo -e ""
+    echo -e "[*] STEP 1: To complete Key Generation, paste the displayed public key"
+    echo -e "[*]         into WebUI > Administration > System > Authorized Keys"
+    echo -e "[*] STEP 2: Click 'Apply' in the WebUI"
+    echo -e "$YL"
+    echo -e "[*] After clicking 'Apply' in WebUI, SSH session will end,"
+    echo -e "    and you will still need to finish Step 3.$NC"
+    echo -e ""
+    echo -e "[*] STEP 3: Go to Asus WebGUI > AiMesh > System Settings > Press System Reboot"
+    echo -e "$YL"
+    echo -e "[*] After system reboot, reconnect via SSH/PuTTY, run:"
+    echo -e "    /jffs/addons/wirelessreport-ssh/wirelessreport-ssh.sh install"
+    echo -e "    then select Main Menu option #10, and node auth option #7"
+    echo -e "    to authenticate the nodes.$NC\n\n"
+    exit 0
 }
 
 del_ssh_keys() {
@@ -2159,7 +2162,7 @@ del_ssh_keys() {
             esac
         done
 	else
-		echo -e "\n$YL[!] No active RSA keys found to delete.$NC\n"
+		echo -e "\n$YL[!] No active RSA keys found to delete.$NC"
 		if [ "$uninstall_script" = "1" ]; then
             return 0
         fi
@@ -2167,32 +2170,29 @@ del_ssh_keys() {
         return 0
 	fi
 
+    echo -e "\n$GR[+] Public key to remove from WebUI:$NC\n"
+	if [ -f "/jffs/.ssh/id_dropbear" ]; then
+		dropbearkey -y -f "/jffs/.ssh/id_dropbear" | grep "^ssh-rsa"
+	elif [ -f "/jffs/.ssh/id_dropbear.pub" ]; then
+		cat "/jffs/.ssh/id_dropbear.pub"
+	elif [ -f "$SSH_KEY" ]; then
+		dropbearkey -y -f "$SSH_KEY" | grep "^ssh-rsa"
+	fi
+
     echo -e "\n$GR[+] Purging RSA key footprint from environment...$NC"
-    if [ -f "/jffs/.ssh/id_dropbear.pub" ]; then
-		PUB_STRING=$(awk '{print $2}' /jffs/.ssh/id_dropbear.pub)
-	else
-		PUB_STRING=""
-	fi
-    if [ -n "$PUB_STRING" ] && [ -f "/root/.ssh/authorized_keys" ]; then
-		sed -i "\|$PUB_STRING|d" /root/.ssh/authorized_keys
-	fi
-
-    NVRAM_KEYS=$(nvram get sshd_authkeys)
-    if [ -n "$PUB_STRING" ] && echo "$NVRAM_KEYS" | grep -q "$PUB_STRING"; then
-		CLEANED_KEYS=$(echo "$NVRAM_KEYS" | grep -v "$PUB_STRING")
-		nvram set sshd_authkeys="$CLEANED_KEYS"
-		nvram commit
-	fi
-
     rm -f "/jffs/.ssh/id_dropbear" "/jffs/.ssh/id_dropbear.pub" "/root/.ssh/id_dropbear"
-	nvram get sshd_authkeys > /root/.ssh/authorized_keys
-	chmod 600 /root/.ssh/authorized_keys
-	echo -e "\n$GR[✓] RSA Keys removed successfully.$NC"
-	ssh_init
+    if [ -f "$SS_FILE" ]; then sed -i '/# sshpairs/d' "$SS_FILE"; fi
+    echo -e "\n$GR[✓] RSA Keys removed successfully.$YL\n"
+    ssh_init
+
+	echo -e "[*] To complete removal, delete the public key displayed above"
+    echo -e "[*] from WebUI > Administration > System > Authorized Keys"
+    echo -e "[*] Click 'Apply' in the WebUI, then the SSH session will end.$NC"
+
     if [ "$uninstall_script" = "1" ]; then
         return 0
     else
-        pause || return 0
+        exit 0
     fi
 }
 
