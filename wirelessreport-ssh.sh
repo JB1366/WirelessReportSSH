@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.8.0"
+SCRIPT_VERSION="2.8.1"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -382,7 +382,7 @@ menu_time_color() {
 
     B_COLOR=${B_COLOR:-$BL}
     for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do eval "N${i}=\"\$B_COLOR(${i})\$NC\""; done
-	for i in E Q R S Z; do eval "L${i}=\"\$B_COLOR(${i})\$NC\""; done
+	for i in C E Q R S Z; do eval "L${i}=\"\$B_COLOR(${i})\$NC\""; done
 
     MODELID="${MODEL_PAD}${B_COLOR}Router: ${NC}${CACHED_PRODID}${B_COLOR}   FW:${NC} ${CACHED_FW}"
     COLORS="${MP}C${NB}o${LG}l${YW}o${SB}r${OR}s"
@@ -2933,6 +2933,16 @@ get_band() {
             ;;
 
         # Tri-Band Mapping
+        # Models: GT-AXE11000_PRO, GT-AX11000, GT6, RT-AX92U, XT8, XT9, ZENWIFI-XT12
+        *AXE11000_PRO*|*AX11000*|*GT6*|*AX92U*|*XT8*|*XT9*|*XT12*)
+            case "$iface" in
+                wl0*) Label="2.4G" ;;
+                wl1*) Label="5G" ;;
+                wl2*) Label="5G2" ;;
+            esac
+            ;;
+
+        # Tri-Band Mapping
         # Models: GT-AXE11000, RT-AXE7800, GS-BE12000, GS-BE18000, GT-BE19000
         #         RT-BE92U, RT-BE96U, RT-BE9700, BT6, ET8, ET9, ET12
         *AXE11000*|*AXE7800*|*BE12000*|*BE18000*|*BE19000*|*BE92U*|*BE96U*|*BE9700*|*BT6*|*ET8*|*ET9*|*ET12*)
@@ -2940,16 +2950,6 @@ get_band() {
                 wl0*) Label="2.4G" ;;
                 wl1*) Label="5G" ;;
                 wl2*) Label="6G" ;;
-            esac
-            ;;
-
-        # Tri-Band Mapping
-        # Models: GT-AXE11000_PRO, GT-AX11000, GT6, RT-AX92U, XT8, XT9, ZENWIFI-XT12
-        *AXE11000_PRO*|*AX11000*|*GT6*|*AX92U*|*XT8*|*XT9*|*XT12*)
-            case "$iface" in
-                wl0*) Label="2.4G" ;;
-                wl1*) Label="5G" ;;
-                wl2*) Label="5G2" ;;
             esac
             ;;
 
@@ -5491,7 +5491,7 @@ function applyService(service) {
 }
 
 function triggerUpdate(btn, actionText) {
-    if (window._serviceBusy || window._reloading) {
+    if (window._serviceBusy) {
         return;
     }
     var state = WR_CONFIG.updateState;
@@ -5508,14 +5508,8 @@ function triggerUpdate(btn, actionText) {
     }
     applyService(serviceName)
         .then(function() {
+            var waitMs = isUpdateAction ? 5000 : 3000;
             setTimeout(function() {
-                if (window._updateWasPerformed) {
-                    window._reloading = true;
-                    window._updateWasPerformed = false;
-                    window.location.reload();
-                    return;
-                }
-                window._serviceBusy = false;
                 if (btn) {
                     btn.innerText = isUpdateAction ? "Updated ↻" : "Up to Date ↻";
                     setTimeout(function() {
@@ -5525,8 +5519,10 @@ function triggerUpdate(btn, actionText) {
                 }
                 if (typeof triggerRefresh === "function") {
                     triggerRefresh();
+                } else {
+                    window.location.reload();
                 }
-            }, 3000);
+            }, waitMs);
         })
         .catch(function() {
             window._serviceBusy = false;
@@ -6234,8 +6230,8 @@ case "$1" in
         ;;
     *update)
         check_github
-        webui_update
         do_update
+        webui_update
         ;;
     *utpulse*)
         do_uptime_pulse "$1"
