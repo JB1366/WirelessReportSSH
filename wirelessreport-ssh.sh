@@ -369,6 +369,7 @@ menu_time_color() {
 
     DU="$TC°$TEMP_UNIT$NC"
     CT="$TC$CUR_TIME$NC"
+    B_COLOR=${B_COLOR:-$BL}
     MM="$B_COLOR$CUR_TIME$NC"
 
     DATE_USA="$GR$(date +'%b-%-d %-H:%M:%S')$NC"
@@ -380,7 +381,7 @@ menu_time_color() {
     DATE_ISO1="$BL$(date +'%Y-%m-%d %-I:%M:%S %p')$NC"
     DATE_ISO3="$DATE_ISO1"
 
-    B_COLOR=${B_COLOR:-$BL}
+
     for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do eval "N${i}=\"\$B_COLOR(${i})\$NC\""; done
 	for i in C E Q R S Z; do eval "L${i}=\"\$B_COLOR(${i})\$NC\""; done
 
@@ -596,17 +597,6 @@ do_install() {
         echo -e "\n$YL[!] No USB detected: Using JFFS at $USB_PATH.$NC"
     fi
 
-    if [ -f "$SSH_KEY" ]; then
-        node_auth
-	else
-		install="1"
-		printf "\n$BL[+] Press $WH[Enter]$BL to proceed to SSH Environment Setup$NC\n"
-		printf "$BL[+] (1) Generate RSA Keys or (2) Provision router-only$NC"
-        read -r discard
-        case "$install" in 1) N1="$BL(1)"; N2="$BL(2)" ;; esac
-        check_ssh || return 1
-	fi
-
     echo -e "\n$GR[+] Mounting Tab Wireless Report SSH$NC"
     inject_menu
 
@@ -629,6 +619,17 @@ do_install() {
     echo 'case "$1:$2" in start:report*) '"$REPORT_SCRIPT"' "$2" & ;; esac # WR SSH' >> "$SE_FILE"
     chmod 755 "$SE_FILE"
 
+    if [ -f "$SSH_KEY" ]; then
+        node_auth
+    else
+        install="1"
+        printf "\n$BL[+] Press $WH[Enter]$BL to proceed to SSH Environment Setup$NC\n"
+        printf "$BL[+] (1) Generate RSA Keys or (2) Provision router-only$NC"
+        read -r discard
+        case "$install" in 1) N1="$BL(1)"; N2="$BL(2)" ;; esac
+        check_ssh || return 1
+    fi
+
     install=""; SCRIPT_VERSION="$REMOTE_VERSION"
     sys_log "(v$REMOTE_VERSION) successfully installed."
     curl -fsL "$COUNT2" >/dev/null 2>&1 &
@@ -636,8 +637,8 @@ do_install() {
     echo -e "$YL[i] To access Report, navigate to Advanced Settings > Wireless "
     echo -e "$YL    in the ASUS WebGUI and select the Wireless Report SSH tab on the far right.$NC\n"
     echo -e "$BL[i] Tip: On router only install, you can add node(s) later."
-    echo -e "$BL    Use option #7 in SSH menu to authenticate new node(s).$NC"
-	pause
+    echo -e "$BL    Use option #7 in SSH menu to authenticate new node(s).$NC\n\n"
+	exit 0
 }
 
 get_pubkey() {
@@ -912,8 +913,8 @@ do_uninstall() {
 	fi
 
     sed -i "\|$REPORT_SCRIPT|d" "$PROFILE_ADD" "$SS_FILE" "$SE_FILE" 2>/dev/null
-    sed -i "\|# sshpairs|d" "$SS_FILE" 2>/dev/null
-    sed -i "\|# known_hosts|d" "$SS_FILE" 2>/dev/null
+    sed -i "\|#_sshpairs|d" "$SS_FILE" 2>/dev/null
+    sed -i "\|#_known_hosts|d" "$SS_FILE" 2>/dev/null
     rm -rf "$INSTALL_DIR" "$WEB_PAGE" 2>/dev/null
     case "$USB_PATH" in *wirelessreport-ssh*) rm -rf "$USB_PATH" 2>/dev/null ;; esac
 
@@ -923,9 +924,9 @@ do_uninstall() {
         echo -e "\n$YL[!] RSS Keys and Fingerprints preserved in /jffs/.ssh$NC"
     fi
 
-	echo -e "\n$GR[+] Success: Wireless Report SSH uninstalled.$NC"
+	echo -e "\n$GR[+] Success: Wireless Report SSH uninstalled.$NC\n\n"
     curl -fsL "$COUNT3" >/dev/null 2>&1 &
-    sys_log "(v$SCRIPT_VERSION) successfully uninstalled.\n\n"
+    sys_log "(v$SCRIPT_VERSION) successfully uninstalled."
 	exit 0
 }
 
@@ -2013,7 +2014,7 @@ check_ssh() {
                 1)
                     get_ssh_keys
                     case "$install" in 1) return 0 ;; esac
-                    break
+                    exit 0
                     ;;
                 2)
                     echo -e "\n$GR[+] Setting Up Router-Only...$NC"
@@ -2077,7 +2078,7 @@ get_ssh_keys() {
 		while true; do
             printf "$BL\n[i]$NC Stored RSA key detected in $BL/jffs/.ssh/$NC Proceed? (y/n): "
             read -r update
-            case "$update" in y|Y) break ;; n|N) return 0 ;; *) freeze 2 ;; esac
+            case "$update" in y|Y) break ;; n|N) break 2 ;; *) freeze 2 ;; esac
         done
         echo -e "\n$GR[!] Linking and configuring...$NC\n"
         echo -e "\n$GR[+] Public key to enter in WebUI:$NC\n"
@@ -2108,13 +2109,13 @@ get_ssh_keys() {
     SSH_KEY="/root/.ssh/id_dropbear"
 
     if [ ! -f "$SS_FILE" ]; then echo "#!/bin/sh" > "$SS_FILE" && chmod 755 "$SS_FILE"; fi
-    if ! grep -q "id_dropbear" "$SS_FILE"; then
+    if ! grep -q "#_sshpairs" "$SS_FILE"; then
         echo -e "\n$GR[+] Adding RSA Key to services-start for persistence on reboots...$NC\n"
-        echo "cp /jffs/.ssh/id_dropbear /tmp/home/root/.ssh/id_dropbear # sshpairs persistence" >> "$SS_FILE"
+        echo "cp /jffs/.ssh/id_dropbear /tmp/home/root/.ssh/id_dropbear #_sshpairs persistence" >> "$SS_FILE"
     fi
-    if ! grep -q "known_hosts" "$SS_FILE"; then
+    if ! grep -q "#_known_hosts" "$SS_FILE"; then
         echo -e "\n$GR[+] Adding known_hosts to services-start for persistence on reboots...$NC\n"
-        echo "cp /jffs/.ssh/known_hosts /tmp/home/root/.ssh/known_hosts # known_hosts persistence" >> "$SS_FILE"
+        echo "cp /jffs/.ssh/known_hosts /tmp/home/root/.ssh/known_hosts #_known_hosts persistence" >> "$SS_FILE"
     fi
 
     echo -e "$B_COLOR═══════════════════════════════════════════════════════════════$NC"
@@ -2134,7 +2135,7 @@ get_ssh_keys() {
     echo -e "    /jffs/addons/wirelessreport-ssh/wirelessreport-ssh.sh install"
     echo -e "    then select Main Menu option #10, and node auth option #7"
     echo -e "    to authenticate the nodes.$NC\n\n"
-    exit 0
+    return 0
 }
 
 del_ssh_keys() {
@@ -2181,13 +2182,13 @@ del_ssh_keys() {
 
     echo -e "\n$GR[+] Purging RSA key footprint from environment...$NC"
     rm -f "/jffs/.ssh/id_dropbear" "/jffs/.ssh/id_dropbear.pub" "/root/.ssh/id_dropbear"
-    if [ -f "$SS_FILE" ]; then sed -i '/# sshpairs/d' "$SS_FILE"; fi
+    if [ -f "$SS_FILE" ]; then sed -i '/#_sshpairs/d' "$SS_FILE"; fi
     echo -e "\n$GR[✓] RSA Keys removed successfully.$YL\n"
     ssh_init
 
 	echo -e "[*] To complete removal, delete the public key displayed above"
     echo -e "[*] from WebUI > Administration > System > Authorized Keys"
-    echo -e "[*] Click 'Apply' in the WebUI, then the SSH session will end.$NC"
+    echo -e "[*] Click 'Apply' in the WebUI, then the SSH session will end.$NC\n\n"
 
     if [ "$uninstall_script" = "1" ]; then
         return 0
