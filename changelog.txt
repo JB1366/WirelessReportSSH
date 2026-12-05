@@ -2,6 +2,7 @@
 # Wireless Report - Changelog #
 #=============================#
 
+v2.8.1-edit SSH Authentication.
 v2.8.0-fix wide/full screen button-rows.
 v2.7.9-update reset rtime stats, check_github.
 v2.7.8-update javascript CONFIG.

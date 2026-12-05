@@ -630,15 +630,17 @@ do_install() {
         check_ssh || return 1
     fi
 
-    install=""; SCRIPT_VERSION="$REMOTE_VERSION"
+    SCRIPT_VERSION="$REMOTE_VERSION"; N1="$B_COLOR(1)$NC"
     sys_log "(v$REMOTE_VERSION) successfully installed."
     curl -fsL "$COUNT2" >/dev/null 2>&1 &
-    echo -e "$GR[✓] SUCCESS: Installation complete!$NC\n"
+    echo -e "\n$GR[✓] SUCCESS: Installation complete!$NC\n"
     echo -e "$YL[i] To access Report, navigate to Advanced Settings > Wireless "
     echo -e "$YL    in the ASUS WebGUI and select the Wireless Report SSH tab on the far right.$NC\n"
     echo -e "$BL[i] Tip: On router only install, you can add node(s) later."
     echo -e "$BL    Use option #7 in SSH menu to authenticate new node(s).$NC\n\n"
-	exit 0
+
+    case "$install" in 1) install=""; exit 0 ;; esac
+    pause
 }
 
 get_pubkey() {
