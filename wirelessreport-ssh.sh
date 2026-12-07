@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.8.2"
+SCRIPT_VERSION="2.8.3"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -695,7 +695,10 @@ verify_file_sigs() {
     if [ -s "$SIG2" ]; then
         get_pq_pubkey > "$TMP_PUB2"
         if "$OPENSSL" pkey -pubin -in "$TMP_PUB2" -noout >/dev/null 2>&1; then
-            sha256sum "$FILE" | cut -c1-64 > "$TMP_HASH"
+            if ! do_hash_check "$FILE" | cut -c1-64 > "$TMP_HASH"; then
+                rm -f "$TMP_PUB2" "$TMP_HASH" "$TMP_SIG2_BIN"
+                return 1
+            fi
             "$OPENSSL" base64 -d -A -in "$SIG2" -out "$TMP_SIG2_BIN" 2>/dev/null
             if [ -s "$TMP_SIG2_BIN" ] && \
                "$OPENSSL" pkeyutl -verify -pubin -inkey "$TMP_PUB2" -rawin -in "$TMP_HASH" -sigfile "$TMP_SIG2_BIN" >/dev/null 2>&1; then
