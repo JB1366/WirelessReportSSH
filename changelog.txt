@@ -2,6 +2,7 @@
 # Wireless Report - Changelog #
 #=============================#
 
+v2.8.4-adjust github parameters, fixed AsusUI Theme, new report header.
 v2.8.3-fix hash-check for older routers.
 v2.8.2-add post-quantum signature verification.
 v2.8.1-edit SSH Authentication.

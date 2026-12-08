@@ -439,7 +439,6 @@ check_github() {
     remote_tmp="/tmp/wr_remote.$$.tmp"
     REMOTE_VERSION=""; LOCAL_HASH=""; REMOTE_HASH=""
 
-    # Skip redundant GitHub download right after do_update() already fetched & verified latest script
     if [ "${WR_JUST_UPDATED:-0}" = "1" ]; then
         unset WR_JUST_UPDATED
         REMOTE_VERSION="$SCRIPT_VERSION"
@@ -468,7 +467,6 @@ check_github() {
             fi
         fi
     else
-        # Log exact curl failure code to syslog instead of silently failing as Offline
         curl_rc=$?
         sys_log "GitHub check failed (curl exit $curl_rc): $GITHUB"
     fi
@@ -605,7 +603,6 @@ do_install() {
         printf "\nPress $BL[Enter]$NC to apply changes & restart script..."
         read -r discard
         sys_log "Shell Update: (v$REMOTE_VERSION) successfully installed."
-		# Tell the restarted process not to immediately re-query GitHub after do_update() succeeded
         export WR_JUST_UPDATED=1
         exec "$REPORT_SCRIPT" install "$@"
 		echo -e "$RD[!]Error: Failed to restart script!$NC" >&2; exit 1
@@ -773,7 +770,6 @@ do_update() {
             if [ -s "$TEMP_SIG2" ]; then
                 cp "$TEMP_SIG2" "${REPORT_SCRIPT}.sig2.tmp" && mv -f "${REPORT_SCRIPT}.sig2.tmp" "${REPORT_SCRIPT}.sig2"
             fi
-            # Capture verified version before deleting $TEMP_SCRIPT and skip post-update GitHub re-check in inject_menu()
             REMOTE_VERSION=$(awk -F'"' '/^SCRIPT_VERSION="/ { gsub(/[^0-9.]/, "", $2); print $2; exit }' "$TEMP_SCRIPT")
             cp "$TEMP_SCRIPT" "${REPORT_SCRIPT}.tmp" && mv -f "${REPORT_SCRIPT}.tmp" "$REPORT_SCRIPT"
             rm -f "$TEMP_SCRIPT" "$TEMP_SIG" "$TEMP_SIG2"
@@ -3464,8 +3460,6 @@ do_button_labels() {
     case "$TABLE_HEADERS" in 1) TH_LABEL="Table Headers On" ;; *) TH_LABEL="Table Headers Off" ;; esac
     case "$THEME" in ORIGINAL) TH_STATUS="Original" ;; DARKMODE) TH_STATUS="Darkmode" ;; ASUS_WEBUI) TH_STATUS="AsusUI" ;; esac
     UT_LABEL="Uptime Pulse ${PULSE_MINS:-0}m"
-
-    # 2-below not button labels, added after refactor.
     case "$RADIO_TEMPS" in 0) RADIO_ON='style="display: none !important;"' ;; *) RADIO_ON="" ;; esac
     case "$SHOW_FW" in 1) FW_ON="" ;; *) FW_ON='style="display:none !important;"' ;; esac
 }
@@ -5061,7 +5055,7 @@ cat <<HTML >> "$WEB_PAGE"
                                 <span class="update-box">$HOVER_TEXT</span>
                             </div>
                             <button id="btnOptionsToggle" class="button-tables" onclick="toggleSecondaryRow()">⚙</button>
-                            </div>
+                            </div>  /* added for asusui theme */
                             <div id="secondaryButtonRow" class="top-buttons-secondary" style="display: none;">
                                 <div class="button-row">
                                     <button class="button-tables" onclick="runtimeTracking(this)">$RN_LABEL ☰</button>
@@ -5558,7 +5552,8 @@ window.addEventListener('DOMContentLoaded', function() {
 });
 
 document.addEventListener('mouseover', function(e) {
-    // Only needed for button hover // Handle <select>
+    // Only needed for button hover
+    // Handle <select>
     const sel = e.target.closest('select[data-status]');
     if (sel && !sel.dataset.hovering) {
         const placeholder = sel.options[0];
