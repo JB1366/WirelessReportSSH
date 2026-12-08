@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.8.3"
+SCRIPT_VERSION="2.8.4"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -3946,14 +3946,61 @@ cat <<HTML >> "$WEB_PAGE"
         }
     }
 
-    .header-title {
-        display: inline-block;
+   .header-title.wr-cyber-header {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
         text-align: center;
         color: #0096ff;
         margin: 0;
         font-size: 24px;
         font-weight: bold;
         position: static;
+    }
+
+    .wr-cyber-text {
+        font-family: 'Arial Black', 'Bahnschrift', 'DIN Alternate', 'Segoe UI', sans-serif;
+        font-size: 24px;
+        font-weight: 900;
+        font-style: italic;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        background: linear-gradient(180deg, #60b8ff 0%, #0096ff 55%, #0066cc 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 0 8px rgba(0, 150, 255, 0.4));
+        line-height: 1.08;
+    }
+
+    .wr-cyber-text::after {
+        content: "";
+        display: block;
+        width: 100%;
+        height: 3px;
+        margin-top: 5px;
+        border-radius: 999px;
+        background: linear-gradient(
+            90deg,
+            #004c99 0%,
+            #0096ff 25%,
+            #bae6fd 50%,
+            #0096ff 75%,
+            #004c99 100%
+        );
+        background-size: 220% 100%;
+        box-shadow: 0 0 10px rgba(0, 150, 255, 0.75);
+        animation: wr-neon-sweep 3s ease-in-out infinite alternate;
+    }
+
+    @keyframes wr-neon-sweep {
+        0% {
+            background-position: 0% 50%;
+        }
+        100% {
+            background-position: 100% 50%;
+        }
     }
 
     .header-wrap {
@@ -4944,7 +4991,9 @@ cat <<HTML >> "$WEB_PAGE"
                     <div class="top-header">
                         <div class="header-wrap">
                             <div class="header-tooltip">
-                                <h1 class="header-title">WIRELESS REPORT SSH</h1>
+                                <h1 class="header-title wr-cyber-header">
+                                    <span class="wr-cyber-text">WIRELESS REPORT SSH</span>
+                                </h1>
                                 <span class="header-box">$HEADER_TEXT</span>
                             </div>
                         </div>
