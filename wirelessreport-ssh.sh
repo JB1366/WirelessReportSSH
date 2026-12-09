@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.8.4"
+SCRIPT_VERSION="2.8.5"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -615,7 +615,7 @@ do_install() {
     fi
 
     echo -e "\n$GR[+] Mounting Tab Wireless Report SSH$NC"
-    inject_menu
+    mount_webpage
 
     echo -e "\n$GR[+] Processing Wireless Report SSH Files...$NC"
 
@@ -890,7 +890,7 @@ webui_update() {
     sys_log "WebUI Update: (v$REMOTE_VERSION) successfully installed."
 }
 
-inject_menu() {
+mount_webpage() {
 	. /usr/sbin/helper.sh
     TAB_LABEL="Wireless Report SSH"
 
@@ -1957,7 +1957,7 @@ go_developer() {
                         echo "INJECT=\"$INJECT\"" >> "$CONFIG"
                     fi
                     echo -e "\n$B_COLOR[!]$NC $MESSAGE"
-                    inject_menu
+                    mount_webpage
                     restart_httpd
                     pause
                     break
@@ -6347,7 +6347,7 @@ case "$1" in
         exit "$?"
         ;;
 	inject)
-        inject_menu
+        mount_webpage
         ;;
     install)
         main_init
