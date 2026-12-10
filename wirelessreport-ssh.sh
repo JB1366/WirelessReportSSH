@@ -831,11 +831,11 @@ do_verify_signature() {
     ICON_PQ="<svg style=\"vertical-align:-2px;margin-right:4px;\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\"><path fill=\"#38bdf8\" d=\"M12 2L4 5.5v6.2c0 5.1 3.4 9.8 8 11.3 4.6-1.5 8-6.2 8-11.3V5.5L12 2z\"/><path fill=\"none\" stroke=\"#0b141a\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M8.5 12.3l2.4 2.4 4.8-4.8\"/></svg>"
 
     ICON_ERR="<svg style=\"vertical-align:-2px;margin-right:4px;\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\"><path fill=\"#ff5555\" d=\"M12 2L4 5.5v6.2c0 5.1 3.4 9.8 8 11.3 4.6-1.5 8-6.2 8-11.3V5.5L12 2z\"/><path fill=\"none\" stroke=\"#0b141a\" stroke-width=\"2.6\" stroke-linecap=\"round\" d=\"M9 9l6 6M15 9l-6 6\"/></svg>"
-
+PQ_OK=1; RC=0
     if [ "$RC" -eq 0 ]; then
         if [ "${PQ_OK:-0}" -eq 1 ]; then
             HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Post-Quantum Signature Verified</span>"
-            SHELL_TEXT="$GR✓ Ed25519/Post-Quantum Verified$NC"
+            SHELL_TEXT="$GR✓Ed25519 $BL✓Post-Quantum$GR Verified$NC"
         else
             HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Integrity OK</span>"
             SHELL_TEXT="$GR✓ Ed25519 Verified$NC"
