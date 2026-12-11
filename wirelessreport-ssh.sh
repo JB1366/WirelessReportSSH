@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.8.5"
+SCRIPT_VERSION="2.8.6"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -146,25 +146,25 @@ check_version() {
     fi
     case "$mode" in
         update_box)
-            GH="<span style='color: #0096ff;'>"; SP="</span>"
+            BL="<span style='color: #0096ff;'>"; GR="<span style='color: #30d158;'>"; SP="</span>"
             case "$STATE" in
                 OFFLINE)
-                    HOVER_TEXT="Current: v$SCRIPT_VERSION$DEV <br> ${GH}Github Offline or Unreachable$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
+                    HOVER_TEXT="Current:$GR v$SCRIPT_VERSION$DEV$SP <br> ${BL}Github Offline or Unreachable$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
                     VERSION_HASH="$DEV [Offline]"
                     UPDATE_TITLE="update-title"
                     ;;
                 OUTDATED)
-                    HOVER_TEXT="Current: v$SCRIPT_VERSION$DEV <br> ${GH}New Version$SP v$REMOTE_VERSION ${GH}available$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
+                    HOVER_TEXT="Current:$GR v$SCRIPT_VERSION$DEV$SP <br> ${BL}New Version$SP v$REMOTE_VERSION$BL available$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
                     VERSION_HASH="$DEV [$REMOTE_VERSION]"
                     UPDATE_TITLE="update-title2"
                     ;;
                 HASH_DIFF)
-                    HOVER_TEXT="Current: v$SCRIPT_VERSION$DEV <br> ${GH}Hash Update available$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
+                    HOVER_TEXT="Current:$GR v$SCRIPT_VERSION$DEV$SP <br> ${BL}Hash Update available$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
                     VERSION_HASH="$DEV [Hash]"
                     UPDATE_TITLE="update-title2"
                     ;;
                 UP_TO_DATE|*)
-                    HOVER_TEXT="Current: v$SCRIPT_VERSION$DEV <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
+                    HOVER_TEXT="Current:$GR v$SCRIPT_VERSION$DEV$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
                     VERSION_HASH="$DEV"
                     UPDATE_TITLE="update-title"
                     ;;
@@ -3456,16 +3456,18 @@ check_startup() {
 }
 
 do_button_labels() {
-    case "$BACKHAUL" in 1) BH_LABEL="Backhaul On" ;; *) BH_LABEL="Backhaul Off" ;; esac
+    GR="<span style='color: #30d158;'>"; RD="<span style='color: #ff453a;'>"
+    SP="</span>"; ON="${GR}On$SP"; OFF="${RD}Off$SP"
+    case "$BACKHAUL" in 1) BH_LABEL="Backhaul $ON" ;; *) BH_LABEL="Backhaul $OFF" ;; esac
     case "$HOSTNAME_COLOR" in 1) HN_STATUS="Colored" ;; *) HN_STATUS="Numbered" ;; esac
     case "$IPPAD" in 2) IP_STATUS="Last 2 Octets" ;; 1) IP_STATUS="Last Octet" ;; *) IP_STATUS="Disabled" ;; esac
-    case "$RADIO_TEMPS" in 1) RT_LABEL="Radio Temps On" ;; *) RT_LABEL="Radio Temps Off" ;; esac
-    case "$RTIME" in 1) RN_LABEL="Runtime On" ;; *) RN_LABEL="Runtime Off" ;; esac
-    case "$RS_HIST" in 1) RS_LABEL="RSSI Tooltips On" ;; *) RS_LABEL="RSSI Tooltips Off" ;; esac
-    case "$SHOW_FW" in 1) FW_LABEL="Firmware On" ;; *) FW_LABEL="Firmware Off" ;; esac
-    case "$TABLE_HEADERS" in 1) TH_LABEL="Table Headers On" ;; *) TH_LABEL="Table Headers Off" ;; esac
+    case "$RADIO_TEMPS" in 1) RT_LABEL="Radio Temps $ON" ;; *) RT_LABEL="Radio Temps $OFF" ;; esac
+    case "$RTIME" in 1) RN_LABEL="Runtime $ON" ;; *) RN_LABEL="Runtime $OFF" ;; esac
+    case "$RS_HIST" in 1) RS_LABEL="RSSI Tooltips $ON" ;; *) RS_LABEL="RSSI Tooltips $OFF" ;; esac
+    case "$SHOW_FW" in 1) FW_LABEL="Firmware $ON" ;; *) FW_LABEL="Firmware $OFF" ;; esac
+    case "$TABLE_HEADERS" in 1) TH_LABEL="Table Headers $ON" ;; *) TH_LABEL="Table Headers $OFF " ;; esac
     case "$THEME" in ORIGINAL) TH_STATUS="Original" ;; DARKMODE) TH_STATUS="Darkmode" ;; ASUS_WEBUI) TH_STATUS="AsusUI" ;; esac
-    UT_LABEL="Uptime Pulse ${PULSE_MINS:-0}m"
+    UT_LABEL="Uptime Pulse ${GR}${PULSE_MINS:-15}m$SP"
     case "$RADIO_TEMPS" in 0) RADIO_ON='style="display: none !important;"' ;; *) RADIO_ON="" ;; esac
     case "$SHOW_FW" in 1) FW_ON="" ;; *) FW_ON='style="display:none !important;"' ;; esac
 }
@@ -5053,34 +5055,34 @@ cat <<HTML >> "$WEB_PAGE"
                                     <span id="refresh-countdown"></span>
                                 </div>
                             </div>
-                            <button id="btnSplit" class="button-tables active" onclick="switchTab('split')" $ROUTER_ONLY>Split View ★</button>
-                            <button id="btnAll" class="button-tables" onclick="switchTab('all')" $ROUTER_ONLY>All View ❖</button>
+                            <button id="btnSplit" class="button-tables active" onclick="switchTab('split')" $ROUTER_ONLY>Split View</button>
+                            <button id="btnAll" class="button-tables" onclick="switchTab('all')" $ROUTER_ONLY>All View</button>
                             <button id="btnWide" class="button-tables" onclick="toggleWideView()">Wide ⤢</button>
                             <button id="btnFull" class="button-tables" onclick="toggleFullView()">Full ⛶</button>
                             <div class="update-tooltip">
-                                <button class="button-tables $UPDATE_TITLE" onclick="triggerUpdate(this)">Update ↻</button>
+                                <button class="button-tables $UPDATE_TITLE" onclick="triggerUpdate(this)">Check for Update</button>
                                 <span class="update-box">$HOVER_TEXT</span>
                             </div>
                             <button id="btnOptionsToggle" class="button-tables" onclick="toggleSecondaryRow()">⚙</button>
                             </div>
                             <div id="secondaryButtonRow" class="top-buttons-secondary" style="display: none;">
                                 <div class="button-row">
-                                    <button class="button-tables" onclick="runtimeTracking(this)">$RN_LABEL ☰</button>
-                                    <button class="button-tables" data-status="$HN_STATUS" onclick="hostColor(this)">Hostname ▤</button>
+                                    <button class="button-tables" onclick="runtimeTracking(this)">$RN_LABEL</button>
+                                    <button class="button-tables" data-status="$HN_STATUS" onclick="hostColor(this)">Hostname</button>
                                     <select id="webPadding" onchange="ipPadding()" class="button-tables" data-status="$IP_STATUS">
-                                        <option selected disabled hidden>IP Padding ⇥</option>
+                                        <option selected disabled hidden>IP Padding</option>
                                         <option value="1">Disabled</option>
                                         <option value="2">Last Octet</option>
                                         <option value="3">Last 2 Octets</option>
                                     </select>
-                                    <button class="button-tables" onclick="rssiHistory(this)">$RS_LABEL ⇵</button>
+                                    <button class="button-tables" onclick="rssiHistory(this)">$RS_LABEL</button>
                                     <button class="button-tables" onclick="openPopout()" $ROUTER_ONLY>Popout View ◫</button>
                                 </div>
 
                                 <div class="button-row">
-                                    <button class="button-tables" onclick="wirelessBackhaul(this)">$BH_LABEL ⟳</button>
+                                    <button class="button-tables" onclick="wirelessBackhaul(this)">$BH_LABEL</button>
                                     <select id="timeSelect" onchange="timeDate()" class="button-tables" data-status="$TM_STATUS">
-                                        <option selected disabled hidden>Set Date/Time/Temp ☰</option>
+                                        <option selected disabled hidden>Set Date/Time/Temp</option>
                                         <option disabled>───── Military ─────</option>
                                         <option value="1">$DATE_USA °F</option>
                                         <option value="2">$DATE_INTL °C</option>
@@ -5092,14 +5094,14 @@ cat <<HTML >> "$WEB_PAGE"
                                         <option value="7">$DATE_ISO1 °C</option>
                                         <option value="8">$DATE_ISO3 °F</option>
                                     </select>
-                                    <button class="button-tables" onclick="showFirmware(this)">$FW_LABEL ⟳</button>
-                                    <button class="button-tables" onclick="radioTemps(this)">$RT_LABEL ⟳</button>
+                                    <button class="button-tables" onclick="showFirmware(this)">$FW_LABEL</button>
+                                    <button class="button-tables" onclick="radioTemps(this)">$RT_LABEL</button>
                                 </div>
 
                                 <div class="button-row">
-                                    <button class="button-tables" onclick="tableHeaders(this)">$TH_LABEL ▤</button>
+                                    <button class="button-tables" onclick="tableHeaders(this)">$TH_LABEL</button>
                                     <select id="themeSelect" onchange="webThemes()" class="button-tables" data-status="$TH_STATUS">
-                                        <option selected disabled hidden>Themes ⟳</option>
+                                        <option selected disabled hidden>Themes</option>
                                         <option value="1">Original</option>
                                         <option value="2">Darkmode</option>
                                         <option value="3">AsusUI</option>
@@ -5658,10 +5660,10 @@ function triggerUpdate(btn, actionText) {
             var waitMs = isUpdateAction ? 5000 : 3000;
             setTimeout(function() {
                 if (btn) {
-                    btn.innerText = isUpdateAction ? "Updated ↻" : "Up to Date ↻";
+                    btn.innerText = isUpdateAction ? "Updated" : "Up to Date";
                     setTimeout(function() {
                         btn.classList.remove("refresh-pulse");
-                        btn.innerText = originalText || "Update ↻";
+                        btn.innerText = originalText || "Update";
                     }, 5000);
                 }
                 if (typeof triggerRefresh === "function") {
@@ -5675,7 +5677,7 @@ function triggerUpdate(btn, actionText) {
             window._serviceBusy = false;
             if (btn) {
                 btn.classList.remove("refresh-pulse");
-                btn.innerText = originalText || "Update ↻";
+                btn.innerText = originalText || "Update";
             }
         });
 }
@@ -5744,7 +5746,7 @@ function rssiHistory(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "RSSI Tooltips ⇵";
+                btn.innerText = "RSSI Tooltips";
                 btn.classList.remove('refresh-pulse');
             }
         }, 1000);
@@ -5752,7 +5754,7 @@ function rssiHistory(btn) {
     .catch(function(err) {
         console.error("RSSI tooltips failed:", err);
         if (btn) {
-            btn.innerText = "RSSI Tooltips ⇵";
+            btn.innerText = "RSSI Tooltips";
             btn.classList.remove('refresh-pulse');
         }
     });
@@ -5774,7 +5776,7 @@ function runtimeTracking(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Runtime Tracking ☰";
+                btn.innerText = "Runtime Tracking";
                 btn.classList.remove('refresh-pulse');
             }
         }, 1000);
@@ -5782,7 +5784,7 @@ function runtimeTracking(btn) {
     .catch(function(err) {
         console.error("Runtime tracking failed:", err);
         if (btn) {
-            btn.innerText = "Runtime Tracking ☰";
+            btn.innerText = "Runtime Tracking";
             btn.classList.remove('refresh-pulse');
         }
     });
@@ -5804,7 +5806,7 @@ function hostColor(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Hostname ▤";
+                btn.innerText = "Hostname";
                 btn.classList.remove('refresh-pulse');
             }
         }, 1000);
@@ -5812,7 +5814,7 @@ function hostColor(btn) {
     .catch(function(err) {
         console.error("Hostname coloring failed:", err);
         if (btn) {
-            btn.innerText = "Hostname ▤";
+            btn.innerText = "Hostname";
             btn.classList.remove('refresh-pulse');
         }
     });
@@ -5858,7 +5860,7 @@ function wirelessBackhaul(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Backhaul ⟳";
+                btn.innerText = "Backhaul";
                 btn.classList.remove('refresh-pulse');
             }
         }, 1000);
@@ -5866,7 +5868,7 @@ function wirelessBackhaul(btn) {
     .catch(function(err) {
         console.error("Backhaul failed:", err);
         if (btn) {
-            btn.innerText = "Backhaul ⟳";
+            btn.innerText = "Backhaul";
             btn.classList.remove('refresh-pulse');
         }
     });
@@ -5888,7 +5890,7 @@ function tableHeaders(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Table Headers ▤";
+                btn.innerText = "Table Headers";
                 btn.classList.remove('refresh-pulse');
             }
         }, 1000);
@@ -5896,7 +5898,7 @@ function tableHeaders(btn) {
     .catch(function(err) {
         console.error("Table Headers:", err);
         if (btn) {
-            btn.innerText = "Table Headers ▤";
+            btn.innerText = "Table Headers";
             btn.classList.remove('refresh-pulse');
         }
     });
@@ -5918,7 +5920,7 @@ function radioTemps(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Radio Temps ⟳";
+                btn.innerText = "Radio Temps";
                 btn.classList.remove('refresh-pulse');
             }
         }, 1000);
@@ -5926,7 +5928,7 @@ function radioTemps(btn) {
     .catch(function(err) {
         console.error("Radio Temps:", err);
         if (btn) {
-            btn.innerText = "Radio Temps ⟳";
+            btn.innerText = "Radio Temps";
             btn.classList.remove('refresh-pulse');
         }
     });
@@ -5948,7 +5950,7 @@ function showFirmware(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Firmware ⟳";
+                btn.innerText = "Firmware";
                 btn.classList.remove('refresh-pulse');
             }
         }, 1000);
@@ -5956,7 +5958,7 @@ function showFirmware(btn) {
     .catch(function(err) {
         console.error("Firmware failed:", err);
         if (btn) {
-            btn.innerText = "Firmware ⟳";
+            btn.innerText = "Firmware";
             btn.classList.remove('refresh-pulse');
         }
     });
