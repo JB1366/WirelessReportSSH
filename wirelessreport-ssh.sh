@@ -3450,7 +3450,7 @@ main_init() {
 check_startup() {
     if grep -qF "$REPORT_SCRIPT" "$SS_FILE" 2>/dev/null && grep -q "inject" "$SS_FILE" 2>/dev/null; then
         sed -i "\|$REPORT_SCRIPT|d" "$SS_FILE" 2>/dev/null
-        echo "$REPORT_SCRIPT mount & # Mount Wireless Report" >> "$SS_FILE"
+        echo "$REPORT_SCRIPT mount & # Mount Wireless Report SSH" >> "$SS_FILE"
         chmod +x "$SS_FILE"
     fi
 }
