@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.8.6"
+SCRIPT_VERSION="2.8.7"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -3448,10 +3448,10 @@ main_init() {
 }
 
 check_startup() {
-    if grep -qF "$REPORT_SCRIPT" "$SS_FILE" 2>/dev/null; then
-        sed -i "\|$REPORT_SCRIPT| s/inject/mount/" "$SS_FILE"
-    else
-        echo "$REPORT_SCRIPT mount & # Mount Wireless Report SSH" >> "$SS_FILE"
+    if grep -qF "$REPORT_SCRIPT" "$SS_FILE" 2>/dev/null && grep -q "inject" "$SS_FILE" 2>/dev/null; then
+        sed -i "\|$REPORT_SCRIPT|d" "$SS_FILE" 2>/dev/null
+        echo "$REPORT_SCRIPT mount & # Mount Wireless Report" >> "$SS_FILE"
+        chmod +x "$SS_FILE"
     fi
 }
 
