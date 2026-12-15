@@ -2,6 +2,7 @@
 # Wireless Report - Changelog #
 #=============================#
 
+v2.8.8-minor shell fixes.
 v2.8.7-fix services-start entry.
 v2.8.6-enhance check for update button.
 v2.8.5-minor updates.
