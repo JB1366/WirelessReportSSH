@@ -2160,7 +2160,7 @@ get_ssh_keys() {
     if [ -f "$SSH_KEY" ]; then
         echo -e "\n$YL[!] RSA Keys already exist.$NC"
         pause
-        return 0
+        break
     fi
 
     if [ -f "/jffs/.ssh/id_dropbear" ] && [ ! -f "/root/.ssh/id_dropbear" ]; then
