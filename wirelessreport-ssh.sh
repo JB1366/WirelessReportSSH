@@ -39,11 +39,12 @@ SE_FILE="/jffs/scripts/service-event"
 PROFILE_ADD="/jffs/configs/profile.add"
 YAZ_CACHE="/tmp/yaz_cache.tmp"
 ARP_CACHE="/tmp/arp_cache.tmp"
-KNOWN_CACHE="/tmp/known_macs.cache"
 LEASES_CACHE="/tmp/dnsmasq_leases.cache"
 DHCPSTATIC_CACHE="/tmp/dhcp_static.cache"
 DEVICE_LIST_CACHE="/tmp/asus_device_list.cache"
 CUSTOM_CLIENTS_CACHE="/tmp/custom_clients.cache"
+ERROR_LOG="/tmp/ssh_error.log"
+RUNTIME_DB="/tmp/runtime.db"
 if [ -f "$CONFIG" ]; then . "$CONFIG"; fi
 export PATH="/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 unset LD_LIBRARY_PATH
@@ -401,31 +402,8 @@ menu_time_color() {
 }
 
 get_usb() {
-    [ -n "$USB_PATH" ] && return 0
-    local mount mountpoint
-    mountpoint="$(awk '$1 ~ /^\/dev\/sd/ && $2 ~ /^\/tmp\/mnt\// {print $2}' /proc/mounts | sort -u)"
-    ROOT_PATH="$(echo "$mountpoint" | head -n 1)"
-
-    for mount in $mountpoint; do
-        if [ -d "$mount/wirelessreport-ssh" ]; then
-            USB_PATH="$mount/wirelessreport-ssh"
-            break
-        fi
-    done
-    if [ -z "$USB_PATH" ]; then
-        ROOT_PATH="$(echo "$mountpoint" | head -n 1)"
-        if [ -n "$ROOT_PATH" ]; then
-            USB_PATH="$ROOT_PATH/wirelessreport-ssh"
-        else
-            USB_PATH="$INSTALL_DIR/data"
-        fi
-    fi
-
-    [ -n "$USB_PATH" ] && mkdir -p "$USB_PATH"
-    [ -f "$USB_PATH/known_macs.db" ] || touch "$USB_PATH/known_macs.db"
-
-    KNOWN_DB="$USB_PATH/known_macs.db"
-    ERROR_LOG="$USB_PATH/ssh_error.log"
+    [ -n "$ROOT_PATH" ] && return 0
+    ROOT_PATH="$(awk '$1 ~ /^\/dev\/sd/ && $2 ~ /^\/tmp\/mnt\// {print $2}' /proc/mounts | sort -u | head -n 1)"
 }
 
 check_github() {
@@ -604,13 +582,7 @@ do_install() {
 		echo -e "$RD[!]Error: Failed to restart script!$NC" >&2; exit 1
 	fi
 
-    if [ "${USB_PATH#/tmp/mnt/}" != "$USB_PATH" ]; then
-        echo -e "\n$GR[+] USB Found: Using $WH$USB_PATH$GR for reports and history.$NC"
-    else
-        echo -e "\n$YL[!] No USB detected: Using JFFS at $USB_PATH.$NC"
-    fi
-
-    echo -e "\n$GR[+] Mounting Tab Wireless Report SSH$NC"
+	echo -e "\n$GR[+] Mounting Tab Wireless Report SSH$NC"
     mount_webpage
 
     echo -e "\n$GR[+] Processing Wireless Report SSH Files...$NC"
@@ -1000,8 +972,7 @@ do_uninstall() {
     sed -i "\|$REPORT_SCRIPT|d" "$PROFILE_ADD" "$SS_FILE" "$SE_FILE" 2>/dev/null
     sed -i "\|#_sshpairs|d" "$SS_FILE" 2>/dev/null
     sed -i "\|#_known_hosts|d" "$SS_FILE" 2>/dev/null
-    rm -rf "$INSTALL_DIR" "$WEB_PAGE" 2>/dev/null
-    case "$USB_PATH" in *wirelessreport-ssh*) rm -rf "$USB_PATH" 2>/dev/null ;; esac
+    rm -rf "$INSTALL_DIR" "$WEB_PAGE" "$ERROR_LOG" "$RUNTIME_DB" 2>/dev/null
 
     uninstall_script="1"
     del_ssh_keys || return 1
@@ -1571,7 +1542,7 @@ set_runtime_tracking() {
 
 do_runtime_tracking() {
     case "$RTIME" in
-        1) NEW_RTIME="0"; rm -f "$USB_PATH/runtime.db" ;;
+        1) NEW_RTIME="0"; rm -f "$RUNTIME_DB" 2>/dev/null ;;
         *) NEW_RTIME="1" ;;
     esac
     if grep -q "RTIME=" "$CONFIG"; then
@@ -2432,15 +2403,14 @@ runtime_tracking() {
 	RTIME=${RTIME:-1}
 	if [ "$RTIME" = "1" ]; then
 		read -r END_RUNTIME _ < /proc/uptime
-        STATS_FILE="$USB_PATH/runtime.db"
 		DIFF=$(awk "BEGIN {printf \"%.2f\", $END_RUNTIME - $START_RUNTIME}")
 		RUNTIME="${DIFF}s"
 
-        if [ ! -f "$STATS_FILE" ] || [ "$(wc -w < "$STATS_FILE")" -lt 4 ]; then
-            echo "0 0 999.99 0.00" > "$STATS_FILE"
+        if [ ! -f "$RUNTIME_DB" ] || [ "$(wc -w < "$RUNTIME_DB")" -lt 4 ]; then
+            echo "0 0 999.99 0.00" > "$RUNTIME_DB"
         fi
 
-        read -r TOTAL_TIME COUNT MIN_TIME MAX_TIME < "$STATS_FILE"
+        read -r TOTAL_TIME COUNT MIN_TIME MAX_TIME < "$RUNTIME_DB"
 
         NEW_TOTAL=$(awk "BEGIN {printf \"%.2f\", $TOTAL_TIME + $DIFF}")
 		NEW_COUNT=$((COUNT + 1))
@@ -2448,7 +2418,7 @@ runtime_tracking() {
 		NEW_MIN=$(awk "BEGIN {printf \"%.2f\", ($DIFF < $MIN_TIME) ? $DIFF : $MIN_TIME}")
 		NEW_MAX=$(awk "BEGIN {printf \"%.2f\", ($DIFF > $MAX_TIME) ? $DIFF : $MAX_TIME}")
 
-        echo "$NEW_TOTAL $NEW_COUNT $NEW_MIN $NEW_MAX" > "$STATS_FILE"
+        echo "$NEW_TOTAL $NEW_COUNT $NEW_MIN $NEW_MAX" > "$RUNTIME_DB"
 
         case "$RTIME_LOG" in
             1) sys_log "Report completed in $RUNTIME. AVG: ${AVERAGE}s (L: ${NEW_MIN}s/H: ${NEW_MAX}s) over $NEW_COUNT scans." ;;
@@ -2492,7 +2462,7 @@ runtime_tracking() {
             pointer-events: none;
         }
         .button-refresh:before {
-            content: \"Avg: ${AVERAGE}s over $NEW_COUNT scans\";
+            content: attr(data-avg);
             left: -70px;
             bottom: 185%;
         }
@@ -2502,7 +2472,7 @@ runtime_tracking() {
             box-shadow: -12px -12px 0 1.5px #0096ff;
         }
         .button-refresh .button-trigger:before, .button-refresh select:before {
-            content: \"High: ${NEW_MAX}s   Low: ${NEW_MIN}s\";
+            content: attr(data-hl);
             left: -70px;
             top: 185%;
         }
@@ -2533,7 +2503,7 @@ runtime_tracking() {
 		RUNTIME_CSS=".button-tables.button-trigger { color: #ffffff; }
         .button-refresh:hover select, .button-refresh:hover .button-trigger { color: #0096ff !important; }"
         RUNTIME=""
-        rm -f "$USB_PATH/runtime.db"
+        rm -f "$RUNTIME_DB" 2>/dev/null
 	fi
 }
 
@@ -2791,16 +2761,6 @@ get_name() {
     # Fallback
     else
         name="$mac"
-    fi
-}
-
-check_new_mac() {
-    local mac="$1"
-    is_mac_new=""
-    if ! grep -qi "^$mac$" "$KNOWN_CACHE"; then
-        echo "$mac" >> "$KNOWN_CACHE"
-        NEW_MAC=1
-        is_mac_new="new-device-row"
     fi
 }
 
@@ -3094,7 +3054,7 @@ get_hostcolor_node() {
 }
 
 get_row() {
-	ROW="<tr class='$is_mac_new'>
+	ROW="<tr data-mac='$mac'>
 		<td style='text-align:left;'>$name</td>
 		<td>
 			<span class='mac-val' data-sort='$mac'>$mac</span>
@@ -3565,12 +3525,6 @@ SEEN_MACS=""; SEEN_BANDS=""; RSSI_HIST_BUFFER=""
 NL=$'\n'; MAIN_DEVICE_TOTAL=0
 T_EXCL=0; T_GOOD=0; T_FAIR=0; T_POOR=0
 
-if [ -f "$KNOWN_DB" ]; then
-    cp "$KNOWN_DB" "$KNOWN_CACHE" 2>/dev/null
-else
-    > "$KNOWN_CACHE"
-fi
-
 YAZDHCP="/jffs/addons/YazDHCP.d/DHCP_clients"
 if [ -f "$YAZDHCP" ]; then
     awk -F',' 'NR>1 {print toupper($1) "|" $2 "|" $3}' "$YAZDHCP" > "$YAZ_CACHE"
@@ -3654,7 +3608,6 @@ for iface in $IFACE_LIST; do
 	for mac in $MAC_LIST; do
 		case "$mac" in ""|"mac") continue ;; esac
 		get_mac_address || continue
-        check_new_mac "$mac"
 		get_ip
         parse_main_sta "$iface"
 		get_rx_tx
@@ -3734,7 +3687,6 @@ for line in $SSH_NODES; do
 			case "$ssh_node_data" in "") continue ;; esac
 			parse_node_data "$ssh_node_data"
             get_mac_address || continue
-            check_new_mac "$mac"
 			get_ip
             get_rx_tx
 			check_fallback
@@ -5152,17 +5104,17 @@ cat <<HTML >> "$WEB_PAGE"
     </div>
 <script>
 var WR_CONFIG = {
+    curTime: "${CUR_TIME}",
     rtimeEnabled: Number("${RTIME:-1}") || 0,
-    scanTime: parseFloat("${DIFF:-5.00}") || 5.0,
-    showDay: Number("${SHOW_DAY:-1}") || 0,
-    tableHeaders: Number("${TABLE_HEADERS:-1}") || 0,
-    updateState: String("${STATE:-UP_TO_DATE}"),
     rsHist: Number("${RS_HIST:-0}") || 0,
     rsHistDate: Number("${RS_HIST_DATE:-1}") || 0,
     rsHistEntries: Number("${RS_HIST_ENTRIES:-5}") || 5,
-    curTime: "${CUR_TIME}",
+    rssiBuffer: "${JS_HIST_BUFFER}",
     scanId: "${SCAN_ID}",
-    rssiBuffer: "${JS_HIST_BUFFER}"
+    scanTime: parseFloat("${DIFF:-5.00}") || 5.0,
+    showDay: Number("${SHOW_DAY:-1}") || 0,
+    tableHeaders: Number("${TABLE_HEADERS:-1}") || 0,
+    updateState: String("${STATE:-UP_TO_DATE}")
 };
 
 function initRssiHistory() {
@@ -5287,9 +5239,106 @@ function initRssiHistory() {
     });
 }
 
+function initKnownMacs() {
+    var STORAGE_KEY = 'ssh_knownMacs_v1';
+    var store;
+    try {
+        store = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    } catch (e) {
+        store = {};
+    }
+    if (!store.macs || typeof store.macs !== 'object') {
+        store = { lastScanId: null, newInScan: [], macs: {} };
+    }
+
+    var isNewScan = (store.lastScanId !== WR_CONFIG.scanId);
+    var newSet = {};
+
+    if (isNewScan) {
+        var newList = [];
+        document.querySelectorAll('tr[data-mac]').forEach(function(tr) {
+            var mac = (tr.getAttribute('data-mac') || '').toUpperCase();
+            if (!mac) return;
+            if (!store.macs[mac] && !newSet[mac]) {
+                newSet[mac] = true;
+                newList.push(mac);
+            }
+            store.macs[mac] = 1;
+        });
+        store.newInScan = newList;
+        store.lastScanId = WR_CONFIG.scanId;
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+        } catch (e) {
+            console.warn('Failed to save known MACs to localStorage:', e);
+        }
+    } else if (Array.isArray(store.newInScan)) {
+        store.newInScan.forEach(function(mac) {
+            newSet[String(mac).toUpperCase()] = true;
+        });
+    }
+
+    document.querySelectorAll('tr[data-mac]').forEach(function(tr) {
+        var mac = (tr.getAttribute('data-mac') || '').toUpperCase();
+        if (mac && newSet[mac]) {
+            tr.classList.add('new-device-row');
+        }
+    });
+}
+
+function initRuntimeStats() {
+    var STORAGE_KEY = 'ssh_runtimeStats_v1';
+    if (!WR_CONFIG.rtimeEnabled) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        return;
+    }
+
+    var stats;
+    try {
+        stats = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    } catch (e) {
+        stats = {};
+    }
+
+    if (typeof stats.total !== 'number' || typeof stats.count !== 'number' || stats.count < 0) {
+        stats = { total: 0, count: 0, min: 999.99, max: 0.00, lastScanId: null };
+    }
+
+    if (stats.lastScanId !== WR_CONFIG.scanId) {
+        var diff = WR_CONFIG.scanTime;
+        stats.total = Number((stats.total + diff).toFixed(2));
+        stats.count += 1;
+        stats.min = (stats.count === 1) ? diff : Math.min(stats.min, diff);
+        stats.max = (stats.count === 1) ? diff : Math.max(stats.max, diff);
+        stats.lastScanId = WR_CONFIG.scanId;
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));
+        } catch (e) {
+            console.warn('Failed to save runtime stats to localStorage:', e);
+        }
+    }
+
+    if (stats.count > 0) {
+        var avg = (stats.total / stats.count).toFixed(2);
+        var minStr = Number(stats.min).toFixed(2);
+        var maxStr = Number(stats.max).toFixed(2);
+        var avgText = 'Avg: ' + avg + 's over ' + stats.count + ' scans';
+        var hlText = 'High: ' + maxStr + 's   Low: ' + minStr + 's';
+
+        var refreshBox = document.querySelector('.button-refresh');
+        var triggerBtn = document.querySelector('.button-trigger');
+        var refreshSel = document.getElementById('refresh-option');
+        if (refreshBox) refreshBox.setAttribute('data-avg', avgText);
+        if (triggerBtn) triggerBtn.setAttribute('data-hl', hlText);
+        if (refreshSel) refreshSel.setAttribute('data-hl', hlText);
+    }
+}
+
 function initial() {
     show_menu();
     initRssiHistory();
+    initKnownMacs();
+    initRuntimeStats();
     var savedView = localStorage.getItem('ssh_wifiReportView') || 'split';
     switchTab(savedView);
     if (localStorage.getItem('ssh_wifiReportPopoutOpen') === 'true') {
@@ -5533,6 +5582,7 @@ document.addEventListener('DOMContentLoaded', function() {
         triggerBtn.addEventListener('contextmenu', function(e) {
             e.preventDefault();
             if (confirm("Are you sure you want to reset stats?")) {
+                try { localStorage.removeItem('ssh_runtimeStats_v1'); } catch (err) {}
                 triggerBtn.innerText = "Resetting...";
                 triggerBtn.classList.add('refresh-pulse');
                 var expires = new Date(Date.now() + 30000).toUTCString();
@@ -6362,11 +6412,14 @@ document.addEventListener('contextmenu', function(e) {
 </html>
 HTML
 
-if [ "$NEW_MAC" = "1" ]; then cp -f "$KNOWN_CACHE" "$KNOWN_DB" 2>/dev/null; fi
-
-rm -rf "$KNOWN_CACHE" "$ARP_CACHE" 2>/dev/null
+rm -rf "$ARP_CACHE" 2>/dev/null
 rm -rf "$YAZ_CACHE" "$CUSTOM_CLIENTS_CACHE" "$NODE_DATA" 2>/dev/null
 rm -rf "$DEVICE_LIST_CACHE" "$DHCPSTATIC_CACHE" "$LEASES_CACHE" 2>/dev/null
+
+# can remove in later versions after 2.8.9
+for old_dir in /tmp/mnt/*/wirelessreport-ssh "$INSTALL_DIR/data"; do
+    [ -d "$old_dir" ] && rm -rf "$old_dir" 2>/dev/null
+done
 }
 
 case "$1" in
@@ -6392,7 +6445,7 @@ case "$1" in
         do_radiotemps
         ;;
     *resetstats)
-        rm -f "$USB_PATH/runtime.db" 2>/dev/null
+        rm -f "$RUNTIME_DB" 2>/dev/null
         run_report
         ;;
     *rssihistory)
