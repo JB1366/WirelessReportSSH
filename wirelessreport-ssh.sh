@@ -45,6 +45,7 @@ DEVICE_LIST_CACHE="/tmp/asus_device_list.cache"
 CUSTOM_CLIENTS_CACHE="/tmp/custom_clients.cache"
 ERROR_LOG="/tmp/ssh_error.log"
 RUNTIME_DB="/tmp/runtime.db"
+GITHUB_CACHE="/tmp/wr_github.cache"
 if [ -f "$CONFIG" ]; then . "$CONFIG"; fi
 export PATH="/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 unset LD_LIBRARY_PATH
@@ -123,7 +124,7 @@ install_menu() {
 }
 
 check_version() {
-    local mode="$1" version_cmp=""
+    local mode="$1" version_cmp="" prev_state="$STATE"
     froze() { return 0; }
     if [ ! -f "$REPORT_SCRIPT" ]; then
         STATE="NOT_INSTALLED"; N1="$BL(1)"
@@ -168,13 +169,15 @@ check_version() {
                     UPDATE_TITLE="update-title"
                     ;;
             esac
-            if [ -f "$CONFIG" ]; then
-                grep -v '^STATE=' "$CONFIG" > "${CONFIG}.tmp" 2>/dev/null || : > "${CONFIG}.tmp"
-            else
-                : > "${CONFIG}.tmp"
+            if [ "$STATE" != "$prev_state" ] || [ ! -f "$CONFIG" ]; then
+                if [ -f "$CONFIG" ]; then
+                    grep -v '^STATE=' "$CONFIG" > "${CONFIG}.tmp" 2>/dev/null || : > "${CONFIG}.tmp"
+                else
+                    : > "${CONFIG}.tmp"
+                fi
+                echo "STATE=\"$STATE\"" >> "${CONFIG}.tmp"
+                mv -f "${CONFIG}.tmp" "$CONFIG"
             fi
-            echo "STATE=\"$STATE\"" >> "${CONFIG}.tmp"
-            mv -f "${CONFIG}.tmp" "$CONFIG"
             ;;
         do_install)
             case "$STATE" in
@@ -407,7 +410,7 @@ get_usb() {
 }
 
 check_github() {
-    local remote_tmp rc=1 curl_rc=0
+    local force="${1:-}" remote_tmp rc=1 curl_rc=0 now_ts ttl
     case "$BRANCH" in 1) BRANCH_NAME="Development"; DEV="D" ;; *) BRANCH_NAME="main"; DEV="" ;; esac
     GITHUB="https://raw.githubusercontent.com/JB1366/WirelessReportSSH/$BRANCH_NAME/wirelessreport-ssh.sh"
     remote_tmp="/tmp/wr_remote.$$.tmp"
@@ -420,12 +423,23 @@ check_github() {
         return 0
     fi
 
+    now_ts=$(date +%s)
+    if [ "$force" != "force" ] && [ -f "$GITHUB_CACHE" ]; then
+        GH_CACHE_TS=0; GH_CACHE_BRANCH=""
+        . "$GITHUB_CACHE" 2>/dev/null
+        ttl=300; [ -n "$REMOTE_VERSION" ] && ttl=3600
+        if [ "$GH_CACHE_BRANCH" = "$BRANCH_NAME" ] && [ $((now_ts - GH_CACHE_TS)) -lt "$ttl" ]; then
+            [ -n "$REMOTE_VERSION" ] && return 0 || return 1
+        fi
+        REMOTE_VERSION=""; LOCAL_HASH=""; REMOTE_HASH=""
+    fi
+
     if wr_curl "$GITHUB" "$remote_tmp" 25; then
         REMOTE_VERSION=$(awk -F'"' '/^SCRIPT_VERSION="/ { gsub(/[^0-9.]/, "", $2); print $2; exit }' "$remote_tmp")
         if [ -n "$REMOTE_VERSION" ]; then
             rc=0
             if [ -f "$REPORT_SCRIPT" ]; then
-                if cmp -s "$REPORT_SCRIPT" "$REPORT_SCRIPT" >/dev/null 2>&1; then
+                if command -v cmp >/dev/null 2>&1; then
                     if cmp -s "$REPORT_SCRIPT" "$remote_tmp" >/dev/null 2>&1; then
                         LOCAL_HASH="same"; REMOTE_HASH="same"
                     else
@@ -444,6 +458,14 @@ check_github() {
         curl_rc=$?
         sys_log "GitHub check failed (curl exit $curl_rc): $GITHUB"
     fi
+
+    cat <<GHCACHE > "$GITHUB_CACHE"
+GH_CACHE_TS=$now_ts
+GH_CACHE_BRANCH="$BRANCH_NAME"
+REMOTE_VERSION="$REMOTE_VERSION"
+LOCAL_HASH="$LOCAL_HASH"
+REMOTE_HASH="$REMOTE_HASH"
+GHCACHE
 
     rm -f "$remote_tmp"
     return "$rc"
@@ -842,7 +864,7 @@ ScriptUpdateFromAMTM() {
         return 1
     fi
     if [ "$1" = "check" ]; then return 0; fi
-    if check_github && do_update; then
+    if check_github force && do_update; then
         echo -e "  [+] Downloading latest version (v$REMOTE_VERSION)\n\n"
         echo -e "  [✓] Wireless Report SSH successfully updated.\n"
 		curl -fsL "$COUNT1" >/dev/null 2>&1 &
@@ -1820,7 +1842,7 @@ set_github_branch() {
         else
             echo "BRANCH=\"$BRANCH\"" >> "$CONFIG"
         fi
-        check_github
+        check_github force
         BN="$GR$BRANCH_NAME$NC"
         printf "$NC\nPress $B_COLOR[Enter]$NC to switch to [$BN] branch & restart script..."
         read -r restart
@@ -2746,7 +2768,7 @@ get_name() {
     elif [ -f "$CUSTOM_CLIENTS_CACHE" ] && entry=$(grep -m1 "^$mac|" "$CUSTOM_CLIENTS_CACHE"); then name="${entry#*|}"
 
     # Networkmap Client / MLO
-    elif entry=$(sed 's/},"/ \n"/g' /jffs/nmp_cl_json.js | grep -i "$mac" | head -n 1) && [ -n "$entry" ]; then
+    elif [ -f /jffs/nmp_cl_json.js ] && entry=$(sed 's/},"/ \n"/g' /jffs/nmp_cl_json.js 2>/dev/null | grep -i "$mac" | head -n 1) && [ -n "$entry" ]; then
         local raw_parent=$(echo "$entry" | sed -n 's/.*"mlo_all_mac":"<\([^"]*\)".*/\1/p' | tr '[:lower:]' '[:upper:]')
         local parent_mac=$(echo "$raw_parent" | cut -d'<' -f1)
         if [ -n "$parent_mac" ] && [ "$parent_mac" != "$mac" ]; then mac="$parent_mac"; fi
@@ -2771,20 +2793,24 @@ get_ip() {
     elif line=$(grep -ihm 1 "^$mac|" "$DHCPSTATIC_CACHE" 2>/dev/null); then ip="${line#*|}"; fi
 
     # No IP - Assign IP - Backhaul
-    case "$ip" in ""|*[!0-9.]*) ip=$(printf "192.168.000.00%d" "${NUMBERED_NODE:-0}") ;; esac
+    case "$ip" in ""|*[!0-9.]*)
+        local nn="00${NUMBERED_NODE:-0}"
+        ip="192.168.000.${nn#${nn%???}}"
+        ;;
+    esac
 
     # IP Padding
     case "$IPPAD" in
         1)
-            last_octet="${ip##*.}"
-            ip=$(printf "%s.%03d" "${ip%.*}" "${last_octet:-0}")
+            last_octet="00${ip##*.}"
+            ip="${ip%.*}.${last_octet#${last_octet%???}}"
             ;;
         2)
             ip_base="${ip%.*.*}"
             ip_last_two="${ip#*.*.}"
-            seg1="${ip_last_two%.*}"
-            seg2="${ip_last_two#*.}"
-            ip=$(printf "%s.%03d.%03d" "$ip_base" "${seg1:-0}" "${seg2:-0}")
+            seg1="00${ip_last_two%.*}"; seg1="${seg1#${seg1%???}}"
+            seg2="00${ip_last_two#*.}"; seg2="${seg2#${seg2%???}}"
+            ip="${ip_base}.${seg1}.${seg2}"
             ;;
     esac
 
@@ -2799,12 +2825,12 @@ get_ip() {
     case "$o3" in *[!0-9]*|"") ip_sort="000000000000"; return ;; esac
     case "$o4" in *[!0-9]*|"") ip_sort="000000000000"; return ;; esac
 
-    o1=${o1#${o1%%[!0]*}}; [ -z "$o1" ] && o1=0
-    o2=${o2#${o2%%[!0]*}}; [ -z "$o2" ] && o2=0
-    o3=${o3#${o3%%[!0]*}}; [ -z "$o3" ] && o3=0
-    o4=${o4#${o4%%[!0]*}}; [ -z "$o4" ] && o4=0
+    o1="00${o1}"; o1="${o1#${o1%???}}"
+    o2="00${o2}"; o2="${o2#${o2%???}}"
+    o3="00${o3}"; o3="${o3#${o3%???}}"
+    o4="00${o4}"; o4="${o4#${o4%???}}"
 
-    ip_sort=$(printf "%03d%03d%03d%03d" "${o1:-0}" "${o2:-0}" "${o3:-0}" "${o4:-0}")
+    ip_sort="${o1}${o2}${o3}${o4}"
 }
 
 check_fallback() {
@@ -2828,7 +2854,8 @@ get_rx_tx() {
         T=$rx_disp; rx_disp=$tx_disp; tx_disp=$T
         rxtx="$rx_disp / $tx_disp"
     fi
-    rxtx_val=$(printf "%04d" "${tx_disp:-0}")
+    rxtx_val="000${tx_disp:-0}"
+    rxtx_val="${rxtx_val#${rxtx_val%????}}"
 }
 
 get_rssi_trend() {
@@ -2843,7 +2870,11 @@ get_band() {
     iface=$1; width=$2; model=$3
     Label=""; t_width=""; width="${width:-}"
     if [ -n "$width" ]; then t_width=" ($width)"; fi
-    device=$(echo "$model" | tr '[:lower:]' '[:upper:]')
+    if [ "$model" != "$_BAND_MODEL_CACHE" ]; then
+        _BAND_MODEL_CACHE="$model"
+        _BAND_DEV_CACHE=$(printf '%s' "$model" | tr '[:lower:]' '[:upper:]')
+    fi
+    device="$_BAND_DEV_CACHE"
     case "$device" in
 		# Quad-Band Mapping
 		# Models: GT-BE98_PRO, BQ16, GT-BN98_PRO
@@ -2981,12 +3012,13 @@ get_device_uptime() {
     local h=$((rem / 3600))
     local m=$(((rem % 3600) / 60))
 
+    [ "$d" -lt 10 ] && d="0$d"
+    [ "$h" -lt 10 ] && h="0$h"
+    [ "$m" -lt 10 ] && m="0$m"
     if [ "$d" -gt 0 ]; then
-        uptime_text=$(printf "%02dd %02dh" "$d" "$h")
-    elif [ "$h" -gt 0 ]; then
-        uptime_text=$(printf "%02dh %02dm" "$h" "$m")
+        uptime_text="${d}d ${h}h"
     else
-        uptime_text=$(printf "00h %02dm" "$m")
+        uptime_text="${h}h ${m}m"
     fi
 }
 
@@ -3104,9 +3136,11 @@ EOF
 
 parse_node_out() {
     N_TEMP_RAW="" N_LOAD="" N_UPTIME_RAW="" N_UPTIME=""
-    N_FIRMVER="" N_BUILDNO="" N_EXTENDNO=""
+    N_FIRMVER="" N_BUILDNO="" N_EXTENDNO="" NODE_DATA_LINES=""
     while IFS='|' read -r key f2 f3 f4 rest; do
         case "$key" in
+            "DATA")
+                NODE_DATA_LINES="${NODE_DATA_LINES}${key}|${f2}|${f3}|${f4}|${rest}${NL}" ;;
             "TEMP")
                 N_TEMP_RAW="$f2" ;;
             "LOAD")
@@ -3124,11 +3158,14 @@ parse_node_out() {
                 N_IFACE="$f3"
                 N_CVAL="$f4"
                 N_BAND_LABEL="$(get_band "$N_IFACE" "" "$N_ROUTER" "band")"
-                if [ -n "$N_BAND_LABEL" ] && [ "$N_BAND_LABEL" != "" ]; then
+                if [ -n "$N_BAND_LABEL" ]; then
                     N_UNIT=$(get_temp_unit "$N_CVAL")
                     N_CLASS=$(get_temp_class_radios "$N_UNIT")
                     N_HTML="<span class='${N_CLASS}'>${N_UNIT}</span>"
-                    N_VAR_SAFE=$(echo "$N_BAND_LABEL" | tr '.-' '__')
+                    case "$N_BAND_LABEL" in
+                        2.4G) N_VAR_SAFE="2_4G" ;;
+                        *)    N_VAR_SAFE="$N_BAND_LABEL" ;;
+                    esac
                     eval "n_${N_VAR_SAFE}=\"\$N_HTML\""
 
                     case " $NODE_ACTIVE_BANDS " in
@@ -3306,6 +3343,7 @@ get_all_radio_row() {
 }
 
 main_init() {
+    check_github force
     get_main_fw
     get_main_modelid
     menu_time_color
@@ -3340,7 +3378,6 @@ do_button_labels() {
 check_startup
 ssh_init
 get_usb
-check_github
 device_default_colors
 
 BACKHAUL=${BACKHAUL:-0}
@@ -3364,6 +3401,7 @@ run_report() {
 #  Node Scan(s)   #
 #═════════════════#
 read -r START_RUNTIME _ < /proc/uptime
+check_github
 
 NODE_DATA="/tmp/node_data"
 rm -rf "$NODE_DATA" 2>/dev/null
@@ -3407,39 +3445,40 @@ for line in $SSH_NODES; do
                 fi
                 [ -z \"\$SN\" ] && SN=\$(nvram get wl0_ssid)
                 [ \${#SN} -ge 30 ] && SN=\"\"
-                case \"\$HW_ENGINE\" in
+				case \"\$HW_ENGINE\" in
 					BRCM)
-                        for mac in \$(wl -i \"\$iface\" assoclist 2>/dev/null | awk '{print \$2}'); do
-                            RAW=\$(wl -i \"\$iface\" sta_info \"\$mac\" 2>/dev/null)
-                            echo \"\$RAW\" | awk -v mac=\"\$mac\" -v iface=\"\$iface\" -v sn=\"\$SN\" '
-                                /smoothed rssi:/ { split(\$0, a, \": \"); rssi = a[2] }
-                                /rate of last tx pkt/ { split(\$0, a, \": \"); tx_raw = a[2] / 1000 }
-                                /rate of last rx pkt/ { rx_raw = \$6 / 1000 }
-                                /Max Rate =/ { max = \$4 }
-                                /bandwidth/ && !w { gsub(/[^0-9]/, \"\", \$0); if (\$0 != \"\") w = \$0 }
-                                /in network/ { up = \$3 }
-                                END {
+                        {
+                            for mac in \$(wl -i \"\$iface\" assoclist 2>/dev/null | awk '{print \$2}'); do
+                                echo \"__MAC__ \$mac\"
+                                wl -i \"\$iface\" sta_info \"\$mac\" 2>/dev/null
+                            done
+                        } | awk -v iface=\"\$iface\" -v sn=\"\$SN\" '
+                            function flush_sta() {
+                                if (mac != \"\") {
                                     w = w ? w : \"20\"
                                     rxd = (rx_raw == 0) ? \"1\" : sprintf(\"%.0f\", rx_raw)
                                     txd = (tx_raw == 0) ? \"1\" : sprintf(\"%.0f\", tx_raw)
-				                    printf \"DATA|%s|%s|%s|%s|%s|%s|%s|%s|%s|\\n\", mac, rssi, txd, rxd, max, sn, iface, w, up
-                                }'
-                            NODE_COUNT=\$((NODE_COUNT + 1))
-                        done
+                                    printf \"DATA|%s|%s|%s|%s|%s|%s|%s|%s|%s|\\n\", mac, rssi, txd, rxd, max, sn, iface, w, up
+                                }
+                            }
+                            /^__MAC__ / { flush_sta(); mac=\$2; rssi=\"\"; tx_raw=0; rx_raw=0; max=\"\"; w=\"\"; up=0; next }
+                            /smoothed rssi:/ { split(\$0, a, \": \"); rssi = a[2] }
+                            /rate of last tx pkt/ { split(\$0, a, \": \"); tx_raw = a[2] / 1000 }
+                            /rate of last rx pkt/ { rx_raw = \$6 / 1000 }
+                            /Max Rate =/ { max = \$4 }
+                            /bandwidth/ && !w { gsub(/[^0-9]/, \"\", \$0); if (\$0 != \"\") w = \$0 }
+                            /in network/ { up = \$3 }
+                            END { flush_sta() }'
                         ;;
 					QCA)
-						SN=\$(iw dev \"\$iface\" info 2>/dev/null | grep ssid | awk '{print \$2}')
+						SN=\$(iw dev \"\$iface\" info 2>/dev/null | awk '/ssid/ {print \$2; exit}')
 						[ -z \"\$SN\" ] && SN=\$(nvram get \"\${iface}_ssid\")
-						MACS=\$(wlanconfig \"\$iface\" list 2>/dev/null | awk 'NR>1 {print \$1}' | grep \":\")
-						for mac in \$MACS; do
-							ROW=\$(wlanconfig \"\$iface\" list 2>/dev/null | grep -i \"\$mac\")
-							RSSI=\$(echo \"\$ROW\" | awk '{print \$7}')
-							TX=\$(echo \"\$ROW\" | awk '{print \$5}' | tr -dc '0-9')
-							RX=\$(echo \"\$ROW\" | awk '{print \$6}' | tr -dc '0-9')
-							W=\"20\"; echo \"\$iface\" | grep -q \"ath1\" && W=\"80\"
-                            echo \"DATA|\$mac|\$RSSI|\$TX|\$RX|MAX_QCA|\$SN|\$iface|\$W|UP_QCA|\"
-							NODE_COUNT=\$((NODE_COUNT + 1))
-						done
+						W=\"20\"; case \"\$iface\" in *ath1*) W=\"80\" ;; esac
+						wlanconfig \"\$iface\" list 2>/dev/null | awk -v sn=\"\$SN\" -v iface=\"\$iface\" -v w=\"\$W\" '
+							NR>1 && \$1 ~ /:/ {
+								tx=\$5; rx=\$6; gsub(/[^0-9]/, \"\", tx); gsub(/[^0-9]/, \"\", rx)
+								printf \"DATA|%s|%s|%s|%s|MAX_QCA|%s|%s|%s|UP_QCA|\\n\", \$1, \$7, tx, rx, sn, iface, w
+							}'
 						;;
                     MTK)
 						IFACE_INFO=\$(iw dev \"\$iface\" info 2>/dev/null)
@@ -3469,19 +3508,16 @@ for line in $SSH_NODES; do
 						fi
 						RAW_STAS=\$(iw dev \"\$iface\" station dump 2>/dev/null)
 						if [ -n \"\$RAW_STAS\" ]; then
-							echo \"\$RAW_STAS\" | awk -v def_w=\"\$W\" '
-								/^Station/ { if (mac != \"\") print mac, rssi, tx, rx, uptime, c_width; mac=\$2; rssi=\"-60\"; tx=\"0\"; rx=\"0\"; uptime=\"0\"; c_width=def_w }
-                                /signal:/ && !/last ack/ { gsub(/[^0-9-]/, \"\", \$2); rssi=\$2 }
-                                /tx bitrate:/ { tx=\$3; if (\$0 ~ /[0-9]+MHz/) { match(\$0, /[0-9]+MHz/); str=substr(\$0, RSTART, RLENGTH); gsub(/[^0-9]/, \"\", str); c_width=str } else c_width=\"20\" }
-                                /rx bitrate:/ { rx=\$3 }
-                                /connected time:/ { s=\$3; gsub(/[^0-9]/, \"\", s); uptime=s }
-								END { if (mac != \"\") print mac, rssi, tx, rx, uptime, c_width }' | while read -r c_mac c_rssi c_tx c_rx c_uptime c_width; do
-								[ -z \"\$c_mac\" ] && continue
-								TX_INT=\$(echo \"\$c_tx\" | cut -d. -f1)
-                                RX_INT=\$(echo \"\$c_rx\" | cut -d. -f1)
-                                echo \"DATA|\$c_mac|\$c_rssi|\$TX_INT|\$RX_INT|MAX_MTK|\$DISPLAY_SSID|\$iface|\$c_width|\$c_uptime|\"
-								NODE_COUNT=\$((NODE_COUNT + 1))
-							done
+							echo \"\$RAW_STAS\" | awk -v def_w=\"\$W\" -v sn=\"\$DISPLAY_SSID\" -v iface=\"\$iface\" '
+								function flush_mtk() {
+									if (mac != \"\") printf \"DATA|%s|%s|%d|%d|MAX_MTK|%s|%s|%s|%s|\\n\", mac, rssi, int(tx), int(rx), sn, iface, c_width, uptime
+								}
+								/^Station/ { flush_mtk(); mac=\$2; rssi=\"-60\"; tx=0; rx=0; uptime=\"0\"; c_width=def_w }
+								/signal:/ && !/last ack/ { gsub(/[^0-9-]/, \"\", \$2); rssi=\$2 }
+								/tx bitrate:/ { tx=\$3; if (\$0 ~ /[0-9]+MHz/) { match(\$0, /[0-9]+MHz/); str=substr(\$0, RSTART, RLENGTH); gsub(/[^0-9]/, \"\", str); c_width=str } else c_width=\"20\" }
+								/rx bitrate:/ { rx=\$3 }
+								/connected time:/ { s=\$3; gsub(/[^0-9]/, \"\", s); uptime=s }
+								END { flush_mtk() }'
 						fi
 						;;
 				esac
@@ -3585,8 +3621,7 @@ for iface in $WL_IFNAMES; do
     fi
 done
 
-IFACE_LIST=$(echo $MAIN_IFACES | xargs)
-for iface in $IFACE_LIST; do
+for iface in $MAIN_IFACES; do
 	case "$iface" in lo|eth0|eth1|eth2|eth3) continue ;; esac
 
     ssid=$(nvram get "${iface}_ssid")
@@ -3640,6 +3675,7 @@ BULLET=" <span style='color:white; font-size: 14px;'>•</span> "
 BULLET_LG=" <span style='color:white; font-size: 20px;'>•</span> "
 NODE_NAMES=""; NODE_TEMPS=""; NODE_LOADS=""; NODE_BOOTTIMES=""; NODE_UPTIMES=""
 NODE_TOTALS=""; COLOR_INDEX=0; NUMBERED_NODE=0; NODE_DEVICE_TOTAL=0
+NOW_EPOCH=$(date +%s)
 
 for line in $SSH_NODES; do
 	NODE_OUT=""
@@ -3677,7 +3713,7 @@ for line in $SSH_NODES; do
 		NC_TEMP=$(get_temp_class_cpu "$N_TEMP")
         NC_LOAD=$(get_load_class "$N_LOAD")
         N_UPTIME=$(get_router_uptime "$N_UPTIME_RAW")
-		N_BOOT=$(date -d @$(( $(date +%s) - ${N_UPTIME_RAW} )) "$D_FMT")
+		N_BOOT=$(date -d @$(( NOW_EPOCH - ${N_UPTIME_RAW} )) "$D_FMT")
         N_FWVERSION="${N_FIRMVER}.${N_BUILDNO}_${N_EXTENDNO}"
 
         get_node_radios
@@ -3702,7 +3738,7 @@ for line in $SSH_NODES; do
             NODE_DEVICES=$((NODE_DEVICES + 1))
 			NODE_DEVICE_TOTAL=$((NODE_DEVICE_TOTAL + 1))
         done <<EOF
-$(echo "$NODE_OUT" | grep "DATA|")
+$NODE_DATA_LINES
 EOF
         NODE_TEMPS="${NODE_TEMPS}${NODE_TEMPS:+$BULLET}<span class='${NC_TEMP}'>$N_TEMP</span>"
 		NODE_LOADS="${NODE_LOADS}${NODE_LOADS:+$BULLET}<span class='${NC_LOAD}'>$N_LOAD</span>"
@@ -6468,7 +6504,7 @@ case "$1" in
         do_change_theme "$1"
         ;;
     *update)
-        check_github
+        check_github force
         do_update
         webui_update
         ;;
@@ -6476,6 +6512,7 @@ case "$1" in
         do_uptime_pulse "$1"
         ;;
     *webcheck)
+        check_github force
         last_check
         ;;
     *wirelessbackhaul)
