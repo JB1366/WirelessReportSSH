@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.8.8"
+SCRIPT_VERSION="2.8.9"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -37,11 +37,9 @@ TEMP_MENU="/tmp/menuTree.js"
 SS_FILE="/jffs/scripts/services-start"
 SE_FILE="/jffs/scripts/service-event"
 PROFILE_ADD="/jffs/configs/profile.add"
-NEW_HISTORY="/tmp/rssi_new.db"
 YAZ_CACHE="/tmp/yaz_cache.tmp"
 ARP_CACHE="/tmp/arp_cache.tmp"
 KNOWN_CACHE="/tmp/known_macs.cache"
-HISTORY_CACHE="/tmp/rssi_history.cache"
 LEASES_CACHE="/tmp/dnsmasq_leases.cache"
 DHCPSTATIC_CACHE="/tmp/dhcp_static.cache"
 DEVICE_LIST_CACHE="/tmp/asus_device_list.cache"
@@ -424,11 +422,9 @@ get_usb() {
     fi
 
     [ -n "$USB_PATH" ] && mkdir -p "$USB_PATH"
-    [ -f "$USB_PATH/rssi_history.db" ] || touch "$USB_PATH/rssi_history.db"
     [ -f "$USB_PATH/known_macs.db" ] || touch "$USB_PATH/known_macs.db"
 
     KNOWN_DB="$USB_PATH/known_macs.db"
-    HISTORY_DB="$USB_PATH/rssi_history.db"
     ERROR_LOG="$USB_PATH/ssh_error.log"
 }
 
@@ -1777,8 +1773,7 @@ set_rssi_tooltip() {
                             echo "$var=\"$val\"" >> "$CONFIG"
                         fi
                     done
-                    rm -f "$HISTORY_DB"
-                    echo -e "\n$GR[+] Configuration saved and DB cleared.$NC"
+                    echo -e "\n$GR[+] Configuration saved.$NC"
                     pause
                     break 2
                     ;;
@@ -1803,7 +1798,6 @@ do_rssi_history() {
     else
         echo "RS_HIST=\"$RS_HIST\"" >> "$CONFIG"
     fi
-    rm -f "$HISTORY_DB" 2>/dev/null
 }
 
 do_showfirmware() {
@@ -2881,98 +2875,8 @@ get_rssi_trend() {
     local mac="$1"
     local current_rssi="$2"
     local rssi_name="${3:-""}"
-    trend="<span class='trend-box'>•</span>"
-
-    if [ "$RS_HIST" = "1" ]; then
-        local rband="$Label"
-        local entry=$(grep -F "$mac|" "$HISTORY_CACHE" 2>/dev/null)
-        local history_str="${entry#*|}"
-        local prev_entry="${history_str##*,}"
-        local prev_rssi="${prev_entry%%|*}"
-        local trend_icon="<span class='trend-box'>•</span>"
-
-        case "$prev_rssi" in
-            ""|"--") ;;
-            *)
-                case "$current_rssi" in
-                    "--") ;;
-                    *)
-                        [ "$current_rssi" -gt "$prev_rssi" ] && trend_icon="<span class='trend-box trend-up rssi-excl'>↑</span>"
-                        [ "$current_rssi" -lt "$prev_rssi" ] && trend_icon="<span class='trend-box trend-down rssi-poor'>↓</span>"
-                        ;;
-                esac
-                ;;
-        esac
-
-        case "$RS_HIST_DATE" in
-            1) local new_entry="$current_rssi|$rssi_name|$rband|$CUR_TIME" ;;
-            *) local new_entry="$current_rssi|$rssi_name|$rband" ;;
-        esac
-
-        local final_history="${history_str:+$history_str,}$new_entry"
-        local commas_only="${final_history//[^,]/}"
-        local count=$(( ${#commas_only} + 1 ))
-
-        while [ "$count" -gt "$RS_HIST_ENTRIES" ]; do
-            final_history="${final_history#*,}"
-            count=$((count - 1))
-        done
-
-        RSSI_HIST_BUFFER="${RSSI_HIST_BUFFER}${mac}|${final_history}${NL}"
-
-        local rssi_history=""
-        local IFS=','
-        for entry in $final_history; do
-            local rssi_val="${entry%%|*}"
-            local rest="${entry#*|}"
-            local name_val="${rest%%|*}"
-            rest="${rest#*|}"
-
-            case "$RS_HIST_DATE" in
-                1) rband_val="${rest%%|*}"; time_val="${rest#*|}" ;;
-                *) rband_val="$rest"; time_val="" ;;
-            esac
-
-            case "$rssi_val" in
-                ''|'--'|*[!0-9-]*)
-                    style="color: #8e8e93; font-weight: normal;"
-                    ;;
-                *)
-                    if [ "$rssi_val" -ge -50 ]; then
-                        style="color: #30d158; font-weight: bold;"
-                    elif [ "$rssi_val" -ge -60 ]; then
-                        style="color: #64d2ff; font-weight: bold;"
-                    elif [ "$rssi_val" -ge -70 ]; then
-                        style="color: #ffd60a; font-weight: bold;"
-                    else
-                        style="color: #ff453a; font-weight: bold;"
-                    fi
-                    ;;
-            esac
-
-            rssi_history="${rssi_history}${rssi_history:+<br>}<span style='$style'>$rssi_val [$name_val] [$rband_val]${time_val:+ $time_val}</span>"
-        done
-        unset IFS
-        trend="$trend_icon<span class='rssi-tooltip'>$rssi_history</span>"
-    else
-        local entry=$(grep -F "$mac|" "$HISTORY_CACHE" 2>/dev/null)
-        local old="${entry##*|}"
-
-        RSSI_HIST_BUFFER="${RSSI_HIST_BUFFER}${mac}|${current_rssi}${NL}"
-
-        case "$old" in
-            ""|0|"--") ;;
-            *)
-                case "$current_rssi" in
-                    "--") ;;
-                    *)
-                        [ "$current_rssi" -gt "$old" ] && trend="<span class='trend-box trend-up rssi-excl'>↑</span>"
-                        [ "$current_rssi" -lt "$old" ] && trend="<span class='trend-box trend-down rssi-poor'>↓</span>"
-                        ;;
-                esac
-                ;;
-        esac
-    fi
+    trend="<span class='rssi-trend-slot' data-mac='$mac'><span class='trend-box'>•</span></span>"
+    RSSI_HIST_BUFFER="${RSSI_HIST_BUFFER}${mac}|${current_rssi}|${rssi_name}|${Label}${NL}"
 }
 
 get_band() {
@@ -3660,18 +3564,11 @@ MAIN_ROWS=""; NODE_ROWS=""; ALL_ROWS=""
 SEEN_MACS=""; SEEN_BANDS=""; RSSI_HIST_BUFFER=""
 NL=$'\n'; MAIN_DEVICE_TOTAL=0
 T_EXCL=0; T_GOOD=0; T_FAIR=0; T_POOR=0
-> "$NEW_HISTORY"
 
 if [ -f "$KNOWN_DB" ]; then
     cp "$KNOWN_DB" "$KNOWN_CACHE" 2>/dev/null
 else
     > "$KNOWN_CACHE"
-fi
-
-if [ -f "$HISTORY_DB" ]; then
-    cp "$HISTORY_DB" "$HISTORY_CACHE" 2>/dev/null
-else
-    > "$HISTORY_CACHE"
 fi
 
 YAZDHCP="/jffs/addons/YazDHCP.d/DHCP_clients"
@@ -3889,8 +3786,8 @@ web_update_time
 do_button_labels
 do_verify_signature
 
-printf "%b" "$RSSI_HIST_BUFFER" > "$NEW_HISTORY"
-mv "$NEW_HISTORY" "$HISTORY_DB"
+SCAN_ID="$(date +%s)-$$"
+JS_HIST_BUFFER=$(printf "%s" "$RSSI_HIST_BUFFER" | sed 's/\\/\\\\/g; s/"/\\"/g; s/</\\u003c/g; s/>/\\u003e/g' | awk '{printf "%s\\n", $0}')
 
 #═════════════════#
 #  Generate HTML  #
@@ -5259,11 +5156,140 @@ var WR_CONFIG = {
     scanTime: parseFloat("${DIFF:-5.00}") || 5.0,
     showDay: Number("${SHOW_DAY:-1}") || 0,
     tableHeaders: Number("${TABLE_HEADERS:-1}") || 0,
-    updateState: String("${STATE:-UP_TO_DATE}")
+    updateState: String("${STATE:-UP_TO_DATE}"),
+    rsHist: Number("${RS_HIST:-0}") || 0,
+    rsHistDate: Number("${RS_HIST_DATE:-1}") || 0,
+    rsHistEntries: Number("${RS_HIST_ENTRIES:-5}") || 5,
+    curTime: "${CUR_TIME}",
+    scanId: "${SCAN_ID}",
+    rssiBuffer: "${JS_HIST_BUFFER}"
 };
+
+function initRssiHistory() {
+    var STORAGE_KEY = 'ssh_rssiHistory_v1';
+    var store;
+    try {
+        store = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    } catch (e) {
+        store = {};
+    }
+
+    if (store.rsHist !== WR_CONFIG.rsHist || store.rsHistDate !== WR_CONFIG.rsHistDate || !store.data) {
+        store = {
+            rsHist: WR_CONFIG.rsHist,
+            rsHistDate: WR_CONFIG.rsHistDate,
+            lastScanId: null,
+            data: {}
+        };
+    }
+
+    function escHtml(s) {
+        return String(s).replace(/[&<>"']/g, function(c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function rssiStyle(val) {
+        var n = parseInt(val, 10);
+        if (val === '' || val === '--' || isNaN(n) || !/^-?\d+$/.test(val)) {
+            return 'color: #8e8e93; font-weight: normal;';
+        }
+        if (n >= -50) return 'color: #30d158; font-weight: bold;';
+        if (n >= -60) return 'color: #64d2ff; font-weight: bold;';
+        if (n >= -70) return 'color: #ffd60a; font-weight: bold;';
+        return 'color: #ff453a; font-weight: bold;';
+    }
+
+    function trendIcon(cur, prev) {
+        if (prev === '' || prev === undefined || prev === '--' || cur === '--') {
+            return "<span class='trend-box'>•</span>";
+        }
+        if (WR_CONFIG.rsHist !== 1 && prev === '0') {
+            return "<span class='trend-box'>•</span>";
+        }
+        var c = parseInt(cur, 10), p = parseInt(prev, 10);
+        if (isNaN(c) || isNaN(p)) return "<span class='trend-box'>•</span>";
+        if (c > p) return "<span class='trend-box trend-up rssi-excl'>↑</span>";
+        if (c < p) return "<span class='trend-box trend-down rssi-poor'>↓</span>";
+        return "<span class='trend-box'>•</span>";
+    }
+
+    var isNewScan = (store.lastScanId !== WR_CONFIG.scanId);
+    var prevByMac = {};
+
+    if (WR_CONFIG.rssiBuffer) {
+        var lines = WR_CONFIG.rssiBuffer.trim().split('\n');
+        lines.forEach(function(line) {
+            if (!line) return;
+            var parts = line.split('|');
+            if (parts.length < 4) return;
+            var mac = parts[0];
+            var curRssi = parts[1];
+            var band = parts[parts.length - 1];
+            var name = parts.slice(2, -1).join('|');
+
+            if (WR_CONFIG.rsHist === 1) {
+                var list = Array.isArray(store.data[mac]) ? store.data[mac] : [];
+                var prevEntry = list.length ? list[list.length - 1] : null;
+                prevByMac[mac] = prevEntry ? prevEntry.rssi : '';
+
+                if (isNewScan) {
+                    var entry = { rssi: curRssi, name: name, band: band };
+                    if (WR_CONFIG.rsHistDate === 1) entry.time = WR_CONFIG.curTime;
+                    list.push(entry);
+                    if (list.length > WR_CONFIG.rsHistEntries) {
+                        list = list.slice(list.length - WR_CONFIG.rsHistEntries);
+                    }
+                    store.data[mac] = list;
+                } else if (list.length >= 2) {
+                    prevByMac[mac] = list[list.length - 2].rssi;
+                }
+            } else {
+                var existing = (store.data[mac] && typeof store.data[mac] === 'object') ? store.data[mac] : null;
+                if (isNewScan) {
+                    var prevVal = existing ? (existing.cur || '') : '';
+                    store.data[mac] = { cur: curRssi, prev: prevVal };
+                }
+            }
+        });
+    }
+
+    if (isNewScan) {
+        store.lastScanId = WR_CONFIG.scanId;
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+        } catch (e) {
+            console.warn('Failed to save RSSI history to localStorage:', e);
+        }
+    }
+
+    document.querySelectorAll('.rssi-trend-slot').forEach(function(slot) {
+        var mac = slot.getAttribute('data-mac');
+        if (!mac) return;
+
+        if (WR_CONFIG.rsHist === 1) {
+            var list = Array.isArray(store.data[mac]) ? store.data[mac] : [];
+            if (!list.length) return;
+            var latest = list[list.length - 1];
+            var icon = trendIcon(latest.rssi, prevByMac[mac]);
+            var tooltipHtml = list.map(function(item) {
+                var t = (WR_CONFIG.rsHistDate === 1 && item.time) ? ' ' + escHtml(item.time) : '';
+                return "<span style='" + rssiStyle(item.rssi) + "'>" +
+                    escHtml(item.rssi) + " [" + escHtml(item.name) + "] [" + escHtml(item.band) + "]" + t +
+                    "</span>";
+            }).join('<br>');
+            slot.innerHTML = icon + "<span class='rssi-tooltip'>" + tooltipHtml + "</span>";
+        } else {
+            var rec = store.data[mac];
+            if (!rec || typeof rec !== 'object') return;
+            slot.innerHTML = trendIcon(rec.cur, rec.prev);
+        }
+    });
+}
 
 function initial() {
     show_menu();
+    initRssiHistory();
     var savedView = localStorage.getItem('ssh_wifiReportView') || 'split';
     switchTab(savedView);
     if (localStorage.getItem('ssh_wifiReportPopoutOpen') === 'true') {
@@ -5747,8 +5773,7 @@ function rssiHistory(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "RSSI Tooltips";
-                btn.classList.remove('refresh-pulse');
+                btn.innerText = "Toggling On/Off";
             }
         }, 1000);
     })
@@ -5777,8 +5802,7 @@ function runtimeTracking(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Runtime Tracking";
-                btn.classList.remove('refresh-pulse');
+                btn.innerText = "Toggling On/Off";
             }
         }, 1000);
     })
@@ -5808,7 +5832,6 @@ function hostColor(btn) {
             }
             if (btn) {
                 btn.innerText = "Hostname";
-                btn.classList.remove('refresh-pulse');
             }
         }, 1000);
     })
@@ -5861,8 +5884,7 @@ function wirelessBackhaul(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Backhaul";
-                btn.classList.remove('refresh-pulse');
+                btn.innerText = "Toggling On/Off";
             }
         }, 1000);
     })
@@ -5891,8 +5913,7 @@ function tableHeaders(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Table Headers";
-                btn.classList.remove('refresh-pulse');
+                btn.innerText = "Show⇄Hide";
             }
         }, 1000);
     })
@@ -5921,8 +5942,7 @@ function radioTemps(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Radio Temps";
-                btn.classList.remove('refresh-pulse');
+                btn.innerText = "Show⇄Hide";
             }
         }, 1000);
     })
@@ -5951,8 +5971,7 @@ function showFirmware(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Firmware";
-                btn.classList.remove('refresh-pulse');
+                btn.innerText = "Show⇄Hide";
             }
         }, 1000);
     })
@@ -6345,7 +6364,7 @@ HTML
 
 if [ "$NEW_MAC" = "1" ]; then cp -f "$KNOWN_CACHE" "$KNOWN_DB" 2>/dev/null; fi
 
-rm -rf "$HISTORY_CACHE" "$KNOWN_CACHE" "$ARP_CACHE" 2>/dev/null
+rm -rf "$KNOWN_CACHE" "$ARP_CACHE" 2>/dev/null
 rm -rf "$YAZ_CACHE" "$CUSTOM_CLIENTS_CACHE" "$NODE_DATA" 2>/dev/null
 rm -rf "$DEVICE_LIST_CACHE" "$DHCPSTATIC_CACHE" "$LEASES_CACHE" 2>/dev/null
 }
