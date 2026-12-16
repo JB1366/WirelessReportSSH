@@ -39,12 +39,12 @@ SE_FILE="/jffs/scripts/service-event"
 PROFILE_ADD="/jffs/configs/profile.add"
 YAZ_CACHE="/tmp/yaz_cache.tmp"
 ARP_CACHE="/tmp/arp_cache.tmp"
+ERROR_LOG="/tmp/ssh_error.log"
+RUNTIME_DB="/tmp/runtime.db"
 LEASES_CACHE="/tmp/dnsmasq_leases.cache"
 DHCPSTATIC_CACHE="/tmp/dhcp_static.cache"
 DEVICE_LIST_CACHE="/tmp/asus_device_list.cache"
 CUSTOM_CLIENTS_CACHE="/tmp/custom_clients.cache"
-ERROR_LOG="/tmp/ssh_error.log"
-RUNTIME_DB="/tmp/runtime.db"
 GITHUB_CACHE="/tmp/wr_github.cache"
 if [ -f "$CONFIG" ]; then . "$CONFIG"; fi
 export PATH="/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
@@ -193,11 +193,11 @@ check_version() {
             ;;
         *)
             case "$STATE" in
-                OFFLINE)       printr " $STATUS $RD[Offline]" "[GitHub Unreachable]  " ;;
+                OFFLINE)       printr " $STATUS $RD[Offline]"                              "[GitHub Unreachable]  " ;;
                 NOT_INSTALLED) printr " $STATUS $GR[Not Installed]$NC" "Latest Available:$GR v$REMOTE_VERSION$NC  " ;;
-                OUTDATED)      printr " $STATUS $GR[New Version ${WH}v$REMOTE_VERSION$GR Available]" "$CURRENT  " ;;
-                HASH_DIFF)     printr " $STATUS $GR[Hash Update Available]" "$CURRENT  " ;;
-                UP_TO_DATE|*)  printr " $STATUS $GR[Up to date]" "$CURRENT  " ;;
+                OUTDATED)      printr " $STATUS $GR[New Version ${WH}v$REMOTE_VERSION$GR Available]"   "$CURRENT  " ;;
+                HASH_DIFF)     printr " $STATUS $GR[Hash Update Available]"                            "$CURRENT  " ;;
+                UP_TO_DATE|*)  printr " $STATUS $GR[Up to date]"                                       "$CURRENT  " ;;
             esac
             ;;
     esac
@@ -352,7 +352,6 @@ get_main_modelid() {
     else
         INSERT_BEFORE="${INSERT_BEFORE:-<#1558#>}"
     fi
-
     PID="Router: $prodid   FW: $fwVersion"
     len=${#PID} target_width=62
     pad1=$(((target_width - len) / 2))
@@ -362,7 +361,6 @@ get_main_modelid() {
         MODEL_PAD="$MODEL_PAD "
         i=$((i + 1))
     done
-
     CACHED_PRODID="$prodid"
     CACHED_FW="$fwVersion"
 }
@@ -1847,6 +1845,7 @@ set_github_branch() {
         printf "$NC\nPress $B_COLOR[Enter]$NC to switch to [$BN] branch & restart script..."
         read -r restart
         if do_update; then
+            curl -fsL "$COUNT1" >/dev/null 2>&1 &
             exec "$REPORT_SCRIPT" install "$@"
         else
             echo -e "\n$RD[!]Error: Branch update failed!$NC" >&2
@@ -4140,8 +4139,8 @@ cat <<HTML >> "$WEB_PAGE"
     .button-refresh {
         display: inline-flex;
         align-items: center;
-        height: 28px;
-        line-height: 26px;
+        height: 26px;
+        line-height: 24px;
         text-align: center;
         padding: 0 5px;
         border-radius: 4px;
@@ -4346,7 +4345,7 @@ cat <<HTML >> "$WEB_PAGE"
         flex-wrap: wrap;
         justify-content: center;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
     }
 
     /* Active toggle state for both Options buttons */
