@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.8.9"
+SCRIPT_VERSION="2.9.0"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -4963,19 +4963,26 @@ cat <<HTML >> "$WEB_PAGE"
                             <div id="secondaryButtonRow" class="top-buttons-secondary" style="display: none;">
                                 <div class="button-row">
                                     <button class="button-tables" onclick="runtimeTracking(this)">$RN_LABEL</button>
+                                    <button class="button-tables" onclick="wirelessBackhaul(this)">$BH_LABEL</button>
+                                    <button class="button-tables" onclick="rssiHistory(this)">$RS_LABEL</button>
+                                    <button class="button-tables" onclick="uptimePulse(this)">$UT_LABEL</button>
+                                    <button class="button-tables" onclick="openPopout()" $ROUTER_ONLY>Popout View ◫</button>
+                                </div>
+
+                                <div class="button-row">
                                     <button class="button-tables" data-status="$HN_STATUS" onclick="hostColor(this)">Hostname</button>
+                                    <button class="button-tables" onclick="showFirmware(this)">$FW_LABEL</button>
+                                    <button class="button-tables" onclick="radioTemps(this)">$RT_LABEL</button>
+                                    <button class="button-tables" onclick="tableHeaders(this)">$TH_LABEL</button>
+                                </div>
+
+                                <div class="button-row">
                                     <select id="webPadding" onchange="ipPadding()" class="button-tables" data-status="$IP_STATUS">
                                         <option selected disabled hidden>IP Padding</option>
                                         <option value="1">Disabled</option>
                                         <option value="2">Last Octet</option>
                                         <option value="3">Last 2 Octets</option>
                                     </select>
-                                    <button class="button-tables" onclick="rssiHistory(this)">$RS_LABEL</button>
-                                    <button class="button-tables" onclick="openPopout()" $ROUTER_ONLY>Popout View ◫</button>
-                                </div>
-
-                                <div class="button-row">
-                                    <button class="button-tables" onclick="wirelessBackhaul(this)">$BH_LABEL</button>
                                     <select id="timeSelect" onchange="timeDate()" class="button-tables" data-status="$TM_STATUS">
                                         <option selected disabled hidden>Set Date/Time/Temp</option>
                                         <option disabled>───── Military ─────</option>
@@ -4989,19 +4996,12 @@ cat <<HTML >> "$WEB_PAGE"
                                         <option value="7">$DATE_ISO1 °C</option>
                                         <option value="8">$DATE_ISO3 °F</option>
                                     </select>
-                                    <button class="button-tables" onclick="showFirmware(this)">$FW_LABEL</button>
-                                    <button class="button-tables" onclick="radioTemps(this)">$RT_LABEL</button>
-                                </div>
-
-                                <div class="button-row">
-                                    <button class="button-tables" onclick="tableHeaders(this)">$TH_LABEL</button>
                                     <select id="themeSelect" onchange="webThemes()" class="button-tables" data-status="$TH_STATUS">
                                         <option selected disabled hidden>Themes</option>
                                         <option value="1">Original</option>
                                         <option value="2">Darkmode</option>
                                         <option value="3">AsusUI</option>
                                     </select>
-                                    <button class="button-tables" onclick="uptimePulse(this)">$UT_LABEL</button>
                                 </div>
                             </div>
                         </div>
