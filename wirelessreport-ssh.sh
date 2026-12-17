@@ -4956,7 +4956,7 @@ cat <<HTML >> "$WEB_PAGE"
                             <button id="btnWide" class="button-tables" onclick="toggleWideView()">Wide ⤢</button>
                             <button id="btnFull" class="button-tables" onclick="toggleFullView()">Full ⛶</button>
                             <div class="update-tooltip">
-                                <button class="button-tables $UPDATE_TITLE" onclick="triggerUpdate(this)">Check for Update</button>
+                                <button id="wrUpdateBtn" class="button-tables $UPDATE_TITLE" onclick="triggerUpdate(this)">Check for Update</button>
                                 <span class="update-box">$HOVER_TEXT</span>
                             </div>
                             <button id="btnOptionsToggle" class="button-tables" onclick="toggleSecondaryRow()">⚙</button>
@@ -5611,7 +5611,7 @@ function triggerRefresh() {
     var expires = new Date(Date.now() + 30000).toUTCString();
     document.cookie = "report_done=true; expires=" + expires + "; path=/";
 
-    applyService('start_report_restart');
+    applyService('start_report_refresh');
 
     var scanTime = WR_CONFIG.scanTime;
     var delay = Math.max(2500, Math.ceil((scanTime * 1000) + 1500));
@@ -5762,22 +5762,51 @@ function applyService(service) {
     });
 }
 
+function applyInitialUpdateButtonState() {
+    var btn = document.getElementById("wrUpdateBtn");
+    if (btn && typeof syncUpdateButton === "function") {
+        syncUpdateButton(btn);
+    }
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", applyInitialUpdateButtonState);
+} else {
+    applyInitialUpdateButtonState();
+}
+
+function getUpdateButtonLabel() {
+    var state = (window.WR_CONFIG && WR_CONFIG.updateState) || "";
+    return (state === "OUTDATED" || state === "HASH_DIFF")
+        ? "Click to Update"
+        : "Check for Update";
+}
+
+function syncUpdateButton(btn) {
+    if (!btn) {
+        return;
+    }
+    btn.innerText = getUpdateButtonLabel();
+}
+
 function triggerUpdate(btn, actionText) {
     if (window._serviceBusy) {
         return;
     }
-    var state = WR_CONFIG.updateState;
+    var state = (window.WR_CONFIG && WR_CONFIG.updateState) || "";
     var isUpdateAction = (state === "OUTDATED" || state === "HASH_DIFF");
     var serviceName = isUpdateAction ? "start_report_update" : "start_report_webcheck";
+
     if (isUpdateAction && !window.confirm("Do you want to update to the latest version?")) {
         return;
     }
+
     window._serviceBusy = true;
-    var originalText = btn ? btn.innerText : "";
     if (btn) {
         btn.innerText = actionText || (isUpdateAction ? "Updating..." : "Checking...");
         btn.classList.add("refresh-pulse");
     }
+
     applyService(serviceName)
         .then(function() {
             var waitMs = isUpdateAction ? 5000 : 3000;
@@ -5786,8 +5815,11 @@ function triggerUpdate(btn, actionText) {
                     btn.innerText = isUpdateAction ? "Updated" : "Up to Date";
                     setTimeout(function() {
                         btn.classList.remove("refresh-pulse");
-                        btn.innerText = originalText || "Update";
+                        syncUpdateButton(btn);
+                        window._serviceBusy = false;
                     }, 5000);
+                } else {
+                    window._serviceBusy = false;
                 }
                 if (typeof triggerRefresh === "function") {
                     triggerRefresh();
@@ -5800,7 +5832,7 @@ function triggerUpdate(btn, actionText) {
             window._serviceBusy = false;
             if (btn) {
                 btn.classList.remove("refresh-pulse");
-                btn.innerText = originalText || "Update";
+                syncUpdateButton(btn);
             }
         });
 }
