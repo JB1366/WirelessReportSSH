@@ -869,7 +869,6 @@ ScriptUpdateFromAMTM() {
 }
 
 webui_update() {
-    menu_time_color
     send_counter update
     sys_log "WebUI Update: (v$REMOTE_VERSION) successfully installed."
     check_github force
