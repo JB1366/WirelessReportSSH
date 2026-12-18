@@ -84,8 +84,8 @@ install_menu() {
         printb "╔═════════════════════════════════════════════════════════════╗"
         check_version
         printb "╠═════════════════════════════════════════════════════════════╣"
-        printr "  $MM" "$SHELL_TEXT  "
-        printm ""
+        printr "  $MM"                                           "$SHELL_TEXT  "
+        printr ""                                               "$SHELL_TEXT2  "
         printm "  $N1  Install/Update"
         printm "  $N2  Uninstall"
         printm "  $N3  Set Temp Unit & Date Format"
@@ -818,7 +818,7 @@ do_verify_signature() {
     if [ "$RC" -eq 0 ]; then
         if [ "${PQ_OK:-0}" -eq 1 ]; then
             HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Post-Quantum Signature Verified</span>"
-            SHELL_TEXT="$GR✓Ed25519 $BL✓Post-Quantum$GR Verified$NC"
+            SHELL_TEXT="$GR✓ Ed25519 Verified$NC"; SHELL_TEXT2="$BL✓ Post-Quantum Verified$NC"
         else
             HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Integrity OK</span>"
             SHELL_TEXT="$GR✓ Ed25519 Verified$NC"
