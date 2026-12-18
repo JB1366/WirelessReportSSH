@@ -71,10 +71,10 @@ show_header() {
 	echo -e "       ██║  ██║███████╗██║     ╚██████╔╝██║  ██║   ██║         "
 	echo -e "       ╚═╝  ╚═╝╚══════╝╚═╝      ╚═════╝ ╚═╝  ╚═╝   ╚═╝         "
 	echo -e "                                                               "
-    echo -e "       $JB_1366                                                "
-    echo -e "           $JB1366                                             "
+    echo -e "      $JB_1366                                                 "
+    echo -e "          $JB1366                                              "
     echo -e "                                                               "
-    echo -e "$MODELID"                                                      #
+    printh  "       $PRODID"                                     "$FWID     "
     #═══════════════════════════════════════════════════════════════════════#
 }
 
@@ -332,6 +332,25 @@ printr() {
     menu_buffer="${menu_buffer}${box_color}║$NC${left_text}${spaces}${right_text}${box_color}║$NC\n"
 }
 
+printh() {
+    local box_color="$B_COLOR"
+    local left_text="$1"
+    local right_text="$2"
+    local esc=$(printf '\033')
+    local plain_l=$(printf "%b" "$left_text" | sed "s/${esc}\[[0-9;]*m//g")
+    local plain_r=$(printf "%b" "$right_text" | sed "s/${esc}\[[0-9;]*m//g")
+    local used=$((${#plain_l} + ${#plain_r}))
+    local gap=$((MB - used))
+    [ "$gap" -lt 0 ] && gap=0
+    local spaces=""
+    local i=0
+    while [ "$i" -lt "$gap" ]; do
+        spaces="${spaces} "
+        i=$((i + 1))
+    done
+    menu_buffer="${menu_buffer}${left_text}${spaces}${right_text}\n"
+}
+
 printb() {
     menu_buffer="${menu_buffer}$B_COLOR$1$NC\n"
 }
@@ -390,7 +409,8 @@ menu_time_color() {
     for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do eval "N${i}=\"\$B_COLOR(${i})\$NC\""; done
 	for i in C E Q R S Z; do eval "L${i}=\"\$B_COLOR(${i})\$NC\""; done
 
-    MODELID="${MODEL_PAD}${B_COLOR}Router: ${NC}${CACHED_PRODID}${B_COLOR}   FW:${NC} ${CACHED_FW}"
+    PRODID="${B_COLOR}Router: ${NC}${CACHED_PRODID}"
+    FWID="${B_COLOR}FW:${NC} ${CACHED_FW}"
     COLORS="${MP}C${NB}o${LG}l${YW}o${SB}r${OR}s"
 
     JB_1366="$NC Copyright (c) 2026 JB_1366 - All Rights Reserved"
