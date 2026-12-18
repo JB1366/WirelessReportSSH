@@ -361,26 +361,13 @@ get_main_fw() {
     extendno="$(nvram get extendno)"
     extendno="${extendno%%-*}"
     fwVersion="${firmver}.${buildno}_${extendno}"
-}
-
-get_main_modelid() {
     prodid=$(nvram get productid)
+
     if [ "$buildno" = "102.10" ]; then
         INSERT_BEFORE="${INSERT_BEFORE:-<#AiProtection_title#>}"
     else
         INSERT_BEFORE="${INSERT_BEFORE:-<#1558#>}"
     fi
-    PID="Router: $prodid   FW: $fwVersion"
-    len=${#PID} target_width=62
-    pad1=$(((target_width - len) / 2))
-    MODEL_PAD=""
-    i=0
-    while [ $i -lt $pad1 ]; do
-        MODEL_PAD="$MODEL_PAD "
-        i=$((i + 1))
-    done
-    CACHED_PRODID="$prodid"
-    CACHED_FW="$fwVersion"
 }
 
 menu_time_color() {
@@ -405,14 +392,12 @@ menu_time_color() {
     DATE_ISO1="$BL$(date +'%Y-%m-%d %-I:%M:%S %p')$NC"
     DATE_ISO3="$DATE_ISO1"
 
-
     for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do eval "N${i}=\"\$B_COLOR(${i})\$NC\""; done
 	for i in C E Q R S Z; do eval "L${i}=\"\$B_COLOR(${i})\$NC\""; done
 
-    PRODID="${B_COLOR}Router: ${NC}${CACHED_PRODID}"
-    FWID="${B_COLOR}FW:${NC} ${CACHED_FW}"
+    PRODID="${B_COLOR}Router: ${NC}${prodid}"
+    FWID="${B_COLOR}FW:${NC} ${fwVersion}"
     COLORS="${MP}C${NB}o${LG}l${YW}o${SB}r${OR}s"
-
     JB_1366="$NC Copyright (c) 2026 JB_1366 - All Rights Reserved"
     JB1366="$B_COLOR${UL}https://github.com/JB1366/WirelessReportSSH$NC"
 }
@@ -957,7 +942,7 @@ mount_webpage() {
 
     case "$INJECT" in
         2)
-            get_main_fw; get_main_modelid
+            get_main_fw
             INSERT_DATA="{\
             \nmenuName: \"$TAB_LABEL\",\
             \nindex: \"menu_AiMesh\",\
@@ -3374,7 +3359,6 @@ get_all_radio_row() {
 main_init() {
     check_github force
     get_main_fw
-    get_main_modelid
     menu_time_color
     do_verify_signature
 }
