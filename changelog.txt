@@ -2,6 +2,7 @@
 # Wireless Report - Changelog #
 #=============================#
 
+v2.9.0-minor updates.
 v2.8.9-minor updates.
 v2.8.8-minor shell fixes.
 v2.8.7-fix services-start entry.
