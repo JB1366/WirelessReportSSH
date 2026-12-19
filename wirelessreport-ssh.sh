@@ -91,11 +91,11 @@ install_menu() {
         printm "  $N3  Set Temp Unit & Date Format"
         printm "  $N4  Set Device Nicknames"
         printm "  $N5  Set Device $COLORS"
-        printm "  $N6  Sort Node Display Order"
+        printm "  $N6  Set Node Display Order"
         printm "  $N7  Set Report Theme ($TM_STAT)"
         printm "  $N8  Set Report Options"
         printm "  $N9  Set Header/Menu Border Color"
-        printm "  $N10 SSH Config Options$SK($KEY)"
+        printm "  $N10 Set SSH Config Options"
         printm ""
         printb "╚═════════════════════════════════════════════════════════════╝"
         printf "%b" "$menu_buffer"
@@ -110,11 +110,11 @@ install_menu() {
                         3) set_temp_date ;;
                         4) set_device_nicknames ;;
                         5) set_device_colors ;;
-                        6) do_node_sorting ;;
+                        6) set_node_order ;;
                         7) set_theme ;;
                         8) set_options ;;
                         9) set_border_color ;;
-                        10) check_ssh ;;
+                        10) set_ssh_config ;;
                     esac
                     break ;;
                 *) freeze 2; continue ;;
@@ -149,22 +149,33 @@ check_version() {
             BLU="<span style='color: #0096ff;'>"; GRE="<span style='color: #30d158;'>"; SP="</span>"
             case "$STATE" in
                 OFFLINE)
-                    HOVER_TEXT="Current:$GRE v$SCRIPT_VERSION$DEV$SP <br> ${BLU}Github Offline or Unreachable$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
+                    HOVER_TEXT="Current:$GRE v$SCRIPT_VERSION$DEV$SP \
+                    <br> ${BLU}Github Offline or Unreachable$SP \
+                    <br> Last Update: $LAST_UPDATE \
+                    <br> Last Check: $LAST_CHECK"
                     VERSION_HASH="$DEV [Offline]"
                     UPDATE_TITLE="update-title"
                     ;;
                 OUTDATED)
-                    HOVER_TEXT="Current:$GRE v$SCRIPT_VERSION$DEV$SP <br> ${BLU}New Version$SP v$REMOTE_VERSION$BLU available$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
+                    HOVER_TEXT="Current:$GRE v$SCRIPT_VERSION$DEV$SP \
+                    <br> ${BLU}New Version$SP v$REMOTE_VERSION$BLU available$SP \
+                    <br> Last Update: $LAST_UPDATE \
+                    <br> Last Check: $LAST_CHECK"
                     VERSION_HASH="$DEV [$REMOTE_VERSION]"
                     UPDATE_TITLE="update-title2"
                     ;;
                 HASH_DIFF)
-                    HOVER_TEXT="Current:$GRE v$SCRIPT_VERSION$DEV$SP <br> ${BLU}Hash Update available$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
+                    HOVER_TEXT="Current:$GRE v$SCRIPT_VERSION$DEV$SP \
+                    <br> ${BLU}Hash Update available$SP \
+                    <br> Last Update: $LAST_UPDATE \
+                    <br> Last Check: $LAST_CHECK"
                     VERSION_HASH="$DEV [Hash]"
                     UPDATE_TITLE="update-title2"
                     ;;
                 UP_TO_DATE|*)
-                    HOVER_TEXT="Current:$GRE v$SCRIPT_VERSION$DEV$SP <br> Last Update: $LAST_UPDATE <br> Last Check: $LAST_CHECK"
+                    HOVER_TEXT="Current:$GRE v$SCRIPT_VERSION$DEV$SP \
+                    <br> Last Update: $LAST_UPDATE \
+                    <br> Last Check: $LAST_CHECK"
                     VERSION_HASH="$DEV"
                     UPDATE_TITLE="update-title"
                     ;;
@@ -229,14 +240,13 @@ menu_vars() {
     CURRENT="$NC Current:$GR v$SCRIPT_VERSION$DEV$NC"
     SELECTION="\n$NC Selection [${B_COLOR}E=Exit$NC]: "
 
-    SK="$B_COLOR KEY:$NC"
     case "$SSH_KEY" in
         "") KEY="${RD}NO$NC" ;;
         *) KEY="${GR}YES$NC" ;;
     esac
 
-    TM1_STAT="$GR$THEME$NC"
     TM_STAT="$BL$THEME$NC"
+    TM1_STAT="$GR$THEME$NC"
 
     PD1="${GR}Last 2 Octets$NC"
     PD2="${BL}Last Octet$NC"
@@ -248,7 +258,6 @@ menu_vars() {
     esac
 
     case "$BACKHAUL" in 0) WB_STAT="$OFF" ;; *) WB_STAT="$ON" ;; esac
-    case "$FWUPDATE" in "") FWUP="Never" ;; *) FWUP=$(date -d "@$FWUPDATE" "$D_FMT") ;; esac
     case "$HOSTNAME_COLOR" in 1) HN_STAT="${BL}Colored$NC" ;; *) HN_STAT="${GR}Numbered$NC" ;; esac
     case "$PULSE_MINS" in 0) UP_STAT="$OFF" ;; *) UP_STAT="$GR${PULSE_MINS} Mins$NC" ;; esac
     case "$RADIO_TEMPS" in 1) WF_STAT="$ON" ;; *) WF_STAT="$OFF" ;; esac
@@ -271,10 +280,6 @@ menu_vars() {
     case "$CUR_DATE" in 1) TS="$ON" ;; *) TS="$OFF" ;; esac
 
     BN="$GR$BRANCH_NAME$NC"
-
-    CUR="$B_COLOR$(date "$D_FMT")$NC"; FWUP="$B_COLOR$FWUP$NC"
-
-    sed -i '/^NODES_FW_DATA=/d; /^FWUPDATE=/d' "$CONFIG" 2>/dev/null
 }
 
 printm() {
@@ -333,7 +338,6 @@ printr() {
 }
 
 printh() {
-    local box_color="$B_COLOR"
     local left_text="$1"
     local right_text="$2"
     local esc=$(printf '\033')
@@ -356,18 +360,12 @@ printb() {
 }
 
 get_main_fw() {
+    prodid=$(nvram get productid)
     firmver="$(nvram get firmver | tr -d '.')"
     buildno="$(nvram get buildno)"
     extendno="$(nvram get extendno)"
     extendno="${extendno%%-*}"
     fwVersion="${firmver}.${buildno}_${extendno}"
-    prodid=$(nvram get productid)
-
-    if [ "$buildno" = "102.10" ]; then
-        INSERT_BEFORE="${INSERT_BEFORE:-<#AiProtection_title#>}"
-    else
-        INSERT_BEFORE="${INSERT_BEFORE:-<#1558#>}"
-    fi
 }
 
 menu_time_color() {
@@ -632,7 +630,7 @@ do_install() {
         printf "$BL[+] (1) Generate RSA Keys or (2) Provision router-only$NC"
         read -r discard
         case "$install" in 1) N1="$BL(1)"; N2="$BL(2)" ;; esac
-        check_ssh || return 1
+        set_ssh_config || return 1
     fi
 
     SCRIPT_VERSION="$REMOTE_VERSION"; N1="$B_COLOR(1)$NC"
@@ -881,14 +879,12 @@ webui_update() {
 send_counter() {
     local event_type="${1:-update}" url="" base_url
     base_url="https://script.google.com/macros/s/AKfycbzg5z1ihLgkxqsvDWoPwYhltX_1YSl8uWsnlcbG-444jJDIesssrC61PMWn6siCunMt/exec"
-
     case "$event_type" in
         update)  url="${base_url}?event=wrssh-update&version=${SCRIPT_VERSION}" ;;
         install) url="${base_url}?event=wrssh-install&version=${SCRIPT_VERSION}" ;;
         uninst)  url="${base_url}?event=wrssh-uninst&version=${SCRIPT_VERSION}" ;;
         *)       return 1 ;;
     esac
-
     [ -n "$SCRIPT_VERSION" ] && curl -fsSL --max-time 10 "$url" >/dev/null 2>&1 &
 }
 
@@ -1370,7 +1366,7 @@ set_device_colors() {
     pause
 }
 
-do_node_sorting() {
+set_node_order() {
     while true; do
         show_header
         printb "╔═════════════════════════════════════════════════════════════╗"
@@ -2079,7 +2075,7 @@ go_developer() {
     done
 }
 
-check_ssh() {
+set_ssh_config() {
 	while true; do
         show_header
         printb "╔═════════════════════════════════════════════════════════════╗"
@@ -3395,6 +3391,7 @@ device_default_colors
 
 BACKHAUL=${BACKHAUL:-0}
 HOSTNAME_COLOR=${HOSTNAME_COLOR:-0}
+INSERT_BEFORE="${INSERT_BEFORE:-<#AiProtection_title#>}"
 IPPAD=${IPPAD:-1}
 LAST_CHECK="${LAST_CHECK:-INITIALIZING}"
 LAST_UPDATE="${LAST_UPDATE:-INITIALIZING}"
