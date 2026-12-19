@@ -74,7 +74,7 @@ show_header() {
     echo -e "      $JB_1366                                                 "
     echo -e "          $JB1366                                              "
     echo -e "                                                               "
-    printh  "       $PRODID"                                     "$FWID     "
+    printh  "       $PRODID"                                   "$FWID       "
     #═══════════════════════════════════════════════════════════════════════#
 }
 
@@ -348,13 +348,14 @@ printr() {
 }
 
 printh() {
+    local MBB=63
     local left_text="$1"
     local right_text="$2"
     local esc=$(printf '\033')
     local plain_l=$(printf "%b" "$left_text" | sed "s/${esc}\[[0-9;]*m//g")
     local plain_r=$(printf "%b" "$right_text" | sed "s/${esc}\[[0-9;]*m//g")
     local used=$((${#plain_l} + ${#plain_r}))
-    local gap=$((MB - used))
+    local gap=$((MBB - used))
     [ "$gap" -lt 0 ] && gap=0
     local spaces=""
     local i=0
@@ -417,7 +418,12 @@ get_usb() {
 
 check_github() {
     local force="${1:-}" remote_tmp rc=1 curl_rc=0 now_ts ttl
-    case "$BRANCH" in 1) BRANCH_NAME="Development"; DEV="D" ;; *) BRANCH_NAME="main"; DEV="" ;; esac
+
+    case "$BRANCH" in
+        1) BRANCH_NAME="Development"; DEV="D" ;;
+        *) BRANCH_NAME="main"; DEV="" ;;
+    esac
+
     GITHUB="https://raw.githubusercontent.com/JB1366/WirelessReportSSH/$BRANCH_NAME/wirelessreport-ssh.sh"
     remote_tmp="/tmp/wr_remote.$$.tmp"
     REMOTE_VERSION=""; LOCAL_HASH=""; REMOTE_HASH=""
@@ -2442,7 +2448,6 @@ selection() {
 }
 
 runtime_tracking() {
-	RTIME=${RTIME:-1}
 	if [ "$RTIME" = "1" ]; then
 		read -r END_RUNTIME _ < /proc/uptime
 		DIFF=$(awk "BEGIN {printf \"%.2f\", $END_RUNTIME - $START_RUNTIME}")
@@ -2559,7 +2564,6 @@ ssh_error_log() {
 }
 
 get_theme() {
-    THEME="${THEME:-ORIGINAL}"
     case "$THEME" in
         "ASUS_WEBUI")
             RT_TOOLTIP="#3A4042"
@@ -3795,7 +3799,9 @@ do_button_labels
 do_verify_signature
 
 SCAN_ID="$(date +%s)-$$"
-JS_HIST_BUFFER=$(printf "%s" "$RSSI_HIST_BUFFER" | sed 's/\\/\\\\/g; s/"/\\"/g; s/</\\u003c/g; s/>/\\u003e/g' | awk '{printf "%s\\n", $0}')
+JS_HIST_BUFFER=$(printf "%s" "$RSSI_HIST_BUFFER" |
+sed 's/\\/\\\\/g; s/"/\\"/g; s/</\\u003c/g; s/>/\\u003e/g' |
+awk '{printf "%s\\n", $0}')
 
 #═════════════════#
 #  Generate HTML  #
@@ -5274,7 +5280,6 @@ function initRssiHistory() {
     document.querySelectorAll('.rssi-trend-slot').forEach(function(slot) {
         var mac = slot.getAttribute('data-mac');
         if (!mac) return;
-
         if (WR_CONFIG.rsHist === 1) {
             var list = Array.isArray(store.data[mac]) ? store.data[mac] : [];
             if (!list.length) return;
@@ -5306,7 +5311,6 @@ function initKnownMacs() {
     if (!store.macs || typeof store.macs !== 'object') {
         store = { lastScanId: null, newInScan: [], macs: {} };
     }
-
     var isNewScan = (store.lastScanId !== WR_CONFIG.scanId);
     var newSet = {};
 
@@ -5380,7 +5384,6 @@ function initRuntimeStats() {
         var maxStr = Number(stats.max).toFixed(2);
         var avgText = 'Avg: ' + avg + 's over ' + stats.count + ' scans';
         var hlText = 'High: ' + maxStr + 's   Low: ' + minStr + 's';
-
         var refreshBox = document.querySelector('.button-refresh');
         var triggerBtn = document.querySelector('.button-trigger');
         var refreshSel = document.getElementById('refresh-option');
@@ -5806,11 +5809,9 @@ function triggerUpdate(btn, actionText) {
     var state = (window.WR_CONFIG && WR_CONFIG.updateState) || "";
     var isUpdateAction = (state === "OUTDATED" || state === "HASH_DIFF");
     var serviceName = isUpdateAction ? "start_report_update" : "start_report_webcheck";
-
     if (isUpdateAction && !window.confirm("Do you want to update to the latest version?")) {
         return;
     }
-
     window._serviceBusy = true;
     if (btn) {
         btn.innerText = actionText || (isUpdateAction ? "Updating..." : "Checking...");
@@ -6398,7 +6399,6 @@ function toggleFullView(forceState) {
     var next = (typeof forceState === 'boolean') ? forceState : !active;
 
     if (next) {
-        // Turn off Wide mode first (without calling document.exitFullscreen())
         if (document.body.classList.contains('wr-wide-mode')) {
             toggleWideView(false);
         }
@@ -6424,7 +6424,6 @@ function setFullButtonState(isFull) {
     btn.classList.toggle('active', isFull);
 }
 
-// Keep button state in sync when user presses Esc or exits fullscreen
 document.addEventListener('fullscreenchange', function() {
     var container = document.getElementById('wifiReportContainer');
     setFullButtonState(document.fullscreenElement === container);
@@ -6478,7 +6477,6 @@ document.addEventListener('contextmenu', function(e) {
         if (!container) return;
         const tooltip = container.querySelector('.rssi-tooltip');
         if (!tooltip) return;
-
         switch (e.type) {
             case 'mouseover':
                 tooltip.style.visibility = 'visible';
@@ -6500,8 +6498,7 @@ document.addEventListener('contextmenu', function(e) {
 </html>
 HTML
 
-rm -rf "$ARP_CACHE" 2>/dev/null
-rm -rf "$YAZ_CACHE" "$CUSTOM_CLIENTS_CACHE" "$NODE_DATA" 2>/dev/null
+rm -rf "$ARP_CACHE" "$YAZ_CACHE" "$CUSTOM_CLIENTS_CACHE" "$NODE_DATA" 2>/dev/null
 rm -rf "$DEVICE_LIST_CACHE" "$DHCPSTATIC_CACHE" "$LEASES_CACHE" 2>/dev/null
 
 # can remove in later versions after 2.8.9
