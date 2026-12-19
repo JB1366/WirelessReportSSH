@@ -144,6 +144,15 @@ check_version() {
             STATE="UP_TO_DATE"
         fi
     fi
+    if [ "$STATE" != "$prev_state" ] || [ ! -f "$CONFIG" ]; then
+        if [ -f "$CONFIG" ]; then
+            grep -v '^STATE=' "$CONFIG" > "${CONFIG}.tmp" 2>/dev/null || : > "${CONFIG}.tmp"
+        else
+            : > "${CONFIG}.tmp"
+        fi
+        echo "STATE=\"$STATE\"" >> "${CONFIG}.tmp"
+        mv -f "${CONFIG}.tmp" "$CONFIG"
+    fi
     case "$mode" in
         update_box)
             BLU="<span style='color: #0096ff;'>"; GRE="<span style='color: #30d158;'>"; SP="</span>"
@@ -180,35 +189,35 @@ check_version() {
                     UPDATE_TITLE="update-title"
                     ;;
             esac
-            if [ "$STATE" != "$prev_state" ] || [ ! -f "$CONFIG" ]; then
-                if [ -f "$CONFIG" ]; then
-                    grep -v '^STATE=' "$CONFIG" > "${CONFIG}.tmp" 2>/dev/null || : > "${CONFIG}.tmp"
-                else
-                    : > "${CONFIG}.tmp"
-                fi
-                echo "STATE=\"$STATE\"" >> "${CONFIG}.tmp"
-                mv -f "${CONFIG}.tmp" "$CONFIG"
-            fi
             ;;
         do_install)
             case "$STATE" in
-                OFFLINE)      echo -e "\n$RD[!] Github Offline.$NC\n"
-                              UP="try again later?" ;;
-                OUTDATED)     echo -e "\n$GR[i] A new version (${WH}v$REMOTE_VERSION$GR) is available!$NC\n"
-                              UP="update version?" ;;
-                HASH_DIFF)    echo -e "\n$GR[i] There is a Hash Update for (${WH}v$SCRIPT_VERSION$DEV$GR).$NC\n"
-                              UP="update Hash?" ;;
-                UP_TO_DATE|*) echo -e "\n$GR[i] You are already on the latest version (${WH}v$SCRIPT_VERSION$DEV$GR).$NC\n"
-                              UP="reinstall/overwrite anyway?" ;;
+                OFFLINE)
+                    echo -e "\n$RD[!] Github Offline.$NC\n"
+                    UP="try again later?" ;;
+                OUTDATED)
+                    echo -e "\n$GR[i] A new version (${WH}v$REMOTE_VERSION$GR) is available!$NC\n"
+                    UP="update version?" ;;
+                HASH_DIFF)
+                    echo -e "\n$GR[i] There is a Hash Update for (${WH}v$SCRIPT_VERSION$DEV$GR).$NC\n"
+                    UP="update Hash?" ;;
+                UP_TO_DATE|*)
+                    echo -e "\n$GR[i] You are already on the latest version (${WH}v$SCRIPT_VERSION$DEV$GR).$NC\n"
+                    UP="reinstall/overwrite anyway?" ;;
             esac
             ;;
         *)
             case "$STATE" in
-                OFFLINE)       printr " $STATUS $RD[Offline]"                              "[GitHub Unreachable]  " ;;
-                NOT_INSTALLED) printr " $STATUS $GR[Not Installed]$NC" "Latest Available:$GR v$REMOTE_VERSION$NC  " ;;
-                OUTDATED)      printr " $STATUS $GR[New Version ${WH}v$REMOTE_VERSION$GR Available]"   "$CURRENT  " ;;
-                HASH_DIFF)     printr " $STATUS $GR[Hash Update Available]"                            "$CURRENT  " ;;
-                UP_TO_DATE|*)  printr " $STATUS $GR[Up to date]"                                       "$CURRENT  " ;;
+                OFFLINE)
+                    printr " $STATUS $RD[Offline]"                              "[GitHub Unreachable]  " ;;
+                NOT_INSTALLED)
+                    printr " $STATUS $GR[Not Installed]$NC" "Latest Available:$GR v$REMOTE_VERSION$NC  " ;;
+                OUTDATED)
+                    printr " $STATUS $GR[New Version ${WH}v$REMOTE_VERSION$GR Available]"   "$CURRENT  " ;;
+                HASH_DIFF)
+                    printr " $STATUS $GR[Hash Update Available]"                            "$CURRENT  " ;;
+                UP_TO_DATE|*)
+                    printr " $STATUS $GR[Up to date]"                                       "$CURRENT  " ;;
             esac
             ;;
     esac
