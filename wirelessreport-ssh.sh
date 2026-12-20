@@ -520,14 +520,21 @@ EOF
 }
 
 get_openssl() {
-    local bin
+    local bin tmp
+    tmp="/tmp/wr_pq.$$.pem"
+    rm -f "$tmp"
+    get_pq_pubkey > "$tmp"
+
     for bin in /usr/sbin/openssl /usr/bin/openssl /opt/bin/openssl; do
         [ -x "$bin" ] || continue
-        if "$bin" pkeyutl -help 2>&1 | grep -q "rawin"; then
+        if "$bin" pkey -pubin -in "$tmp" -noout >/dev/null 2>&1; then
+            rm -f "$tmp"
             printf '%s\n' "$bin"
             return 0
         fi
     done
+
+    rm -f "$tmp"
     return 1
 }
 
