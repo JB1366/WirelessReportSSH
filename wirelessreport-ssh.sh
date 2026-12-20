@@ -27,7 +27,7 @@
 #        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.9.0"
+SCRIPT_VERSION="2.9.1"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -348,14 +348,14 @@ printr() {
 }
 
 printh() {
-    local MBB=63
+    local MB=$((MB + 2))
     local left_text="$1"
     local right_text="$2"
     local esc=$(printf '\033')
     local plain_l=$(printf "%b" "$left_text" | sed "s/${esc}\[[0-9;]*m//g")
     local plain_r=$(printf "%b" "$right_text" | sed "s/${esc}\[[0-9;]*m//g")
     local used=$((${#plain_l} + ${#plain_r}))
-    local gap=$((MBB - used))
+    local gap=$((MB - used))
     [ "$gap" -lt 0 ] && gap=0
     local spaces=""
     local i=0
@@ -411,9 +411,28 @@ menu_time_color() {
     JB1366="$B_COLOR${UL}https://github.com/JB1366/WirelessReportSSH$NC"
 }
 
-get_usb() {
-    [ -n "$ROOT_PATH" ] && return 0
-    ROOT_PATH="$(awk '$1 ~ /^\/dev\/sd/ && $2 ~ /^\/tmp\/mnt\// {print $2}' /proc/mounts | sort -u | head -n 1)"
+wr_curl() {
+    local url="$1" out="$2" max_t="${3:-25}" rc=0
+    curl -sfL --connect-timeout 10 --max-time "$max_t" --retry 3 --retry-delay 1 "$url" -o "$out" 2>/dev/null
+    rc=$?
+    if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
+        curl -4 -sfL --connect-timeout 10 --max-time "$max_t" --retry 2 --retry-delay 1 "$url" -o "$out" 2>/dev/null
+        rc=$?
+    fi
+    if [ "$rc" -eq 0 ] && [ ! -s "$out" ]; then
+        return 1
+    fi
+    return "$rc"
+}
+
+do_hash_check() {
+    local file="$1" hash=""
+    [ -f "$file" ] || return 1
+    hash=$(sha256sum "$file" 2>/dev/null | awk '{print $1}')
+    [ "${#hash}" -eq 64 ] || hash=$(busybox sha256sum "$file" 2>/dev/null | awk '{print $1}')
+    [ "${#hash}" -eq 64 ] || hash=$(openssl dgst -sha256 "$file" 2>/dev/null | awk '{print $NF}')
+    [ "${#hash}" -eq 64 ] || return 1
+    printf '%s\n' "$hash"
 }
 
 check_github() {
@@ -483,14 +502,119 @@ GHCACHE
     return "$rc"
 }
 
-do_hash_check() {
-    local file="$1" hash=""
-    [ -f "$file" ] || return 1
-    hash=$(sha256sum "$file" 2>/dev/null | awk '{print $1}')
-    [ "${#hash}" -eq 64 ] || hash=$(busybox sha256sum "$file" 2>/dev/null | awk '{print $1}')
-    [ "${#hash}" -eq 64 ] || hash=$(openssl dgst -sha256 "$file" 2>/dev/null | awk '{print $NF}')
-    [ "${#hash}" -eq 64 ] || return 1
-    printf '%s\n' "$hash"
+get_ed25519_pubkey() {
+    cat << 'EOF'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAu5/h3RJDIzXY/QuN5iFsFbZOe2og/Raj5Z+ntbqBVbs=
+-----END PUBLIC KEY-----
+EOF
+}
+
+get_pq_pubkey() {
+    cat << 'EOF'
+-----BEGIN PUBLIC KEY-----
+MDAwCwYJYIZIAWUDBAMUAyEAj3XJ2u4uTh6e1AEUHnp6kLV4raeFlTe/aO89akrj
+Nxg=
+-----END PUBLIC KEY-----
+EOF
+}
+
+get_openssl() {
+    local bin
+    for bin in /usr/sbin/openssl /usr/bin/openssl /opt/bin/openssl; do
+        [ -x "$bin" ] || continue
+        if "$bin" pkeyutl -help 2>&1 | grep -q "rawin"; then
+            printf '%s\n' "$bin"
+            return 0
+        fi
+    done
+    return 1
+}
+
+verify_file_sigs() {
+    local OPENSSL="$1"
+    local FILE="$2"
+    local SIG1="$3"
+    local SIG2="$4"
+    local TMP_PUB1="/tmp/wr_pub1.$$"
+    local TMP_PUB2="/tmp/wr_pub2.$$"
+    local TMP_HASH="/tmp/wr_hash.$$"
+    local TMP_SIG2_BIN="/tmp/wr_sig2.$$"
+
+    PQ_OK=0
+    [ -f "$FILE" ] && [ -s "$SIG1" ] && [ -s "$SIG2" ] || return 1
+
+    get_ed25519_pubkey > "$TMP_PUB1"
+    if ! "$OPENSSL" pkeyutl -verify -pubin -inkey "$TMP_PUB1" -rawin -in "$FILE" -sigfile "$SIG1" >/dev/null 2>&1; then
+        rm -f "$TMP_PUB1"
+        return 1
+    fi
+    rm -f "$TMP_PUB1"
+
+    get_pq_pubkey > "$TMP_PUB2"
+    if ! "$OPENSSL" pkey -pubin -in "$TMP_PUB2" -noout >/dev/null 2>&1; then
+        rm -f "$TMP_PUB2"
+        return 1
+    fi
+    if ! do_hash_check "$FILE" | cut -c1-64 > "$TMP_HASH" || [ ! -s "$TMP_HASH" ]; then
+        rm -f "$TMP_PUB2" "$TMP_HASH"
+        return 1
+    fi
+
+    "$OPENSSL" base64 -d -A -in "$SIG2" -out "$TMP_SIG2_BIN" 2>/dev/null
+    if [ -s "$TMP_SIG2_BIN" ] && \
+       "$OPENSSL" pkeyutl -verify -pubin -inkey "$TMP_PUB2" -rawin -in "$TMP_HASH" -sigfile "$TMP_SIG2_BIN" >/dev/null 2>&1; then
+        PQ_OK=1
+        rm -f "$TMP_PUB2" "$TMP_HASH" "$TMP_SIG2_BIN"
+        return 0
+    fi
+    rm -f "$TMP_PUB2" "$TMP_HASH" "$TMP_SIG2_BIN"
+    return 1
+}
+
+do_verify_signature() {
+    local TARGET_SCRIPT="${1:-$REPORT_SCRIPT}"
+    local TARGET_SIG="${2:-${TARGET_SCRIPT}.sig}"
+    local TARGET_SIG2="${3:-${TARGET_SCRIPT}.sig2}"
+    local RC=1
+
+    local OPENSSL
+    OPENSSL=$(get_openssl)
+
+    if [ -z "$OPENSSL" ]; then
+        HEADER_TEXT="⚠ Verification Unavailable<br><span style=\"color:#ffaa00;font-weight:normal;\">Requires Entware openssl-util</span>"
+        SHELL_TEXT="$YL⚠ Verification Unavailable (opkg install openssl-util)$NC"
+        return 1
+    fi
+
+    if verify_file_sigs "$OPENSSL" "$TARGET_SCRIPT" "$TARGET_SIG" "$TARGET_SIG2"; then
+        RC=0
+    fi
+
+    ICON_ED="<svg style=\"vertical-align:-2px;margin-right:4px;\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\"><path fill=\"#34d399\" d=\"M12 1l3.09 2.26L19 2.7l.72 3.87L23 8.83l-1.58 3.6L23 16.03l-3.28 2.26L19 22.16l-3.91-.56L12 23.86l-3.09-2.26L5 22.16l-.72-3.87L1 16.03l1.58-3.6L1 8.83l3.28-2.26L5 2.7l3.91.56L12 1z\"/><path fill=\"none\" stroke=\"#0b141a\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M8 12.5l2.7 2.7L16.5 9.4\"/></svg>"
+
+    ICON_PQ="<svg style=\"vertical-align:-2px;margin-right:4px;\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\"><path fill=\"#38bdf8\" d=\"M12 2L4 5.5v6.2c0 5.1 3.4 9.8 8 11.3 4.6-1.5 8-6.2 8-11.3V5.5L12 2z\"/><path fill=\"none\" stroke=\"#0b141a\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M8.5 12.3l2.4 2.4 4.8-4.8\"/></svg>"
+
+    ICON_ERR="<svg style=\"vertical-align:-2px;margin-right:4px;\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\"><path fill=\"#ff5555\" d=\"M12 2L4 5.5v6.2c0 5.1 3.4 9.8 8 11.3 4.6-1.5 8-6.2 8-11.3V5.5L12 2z\"/><path fill=\"none\" stroke=\"#0b141a\" stroke-width=\"2.6\" stroke-linecap=\"round\" d=\"M9 9l6 6M15 9l-6 6\"/></svg>"
+
+    if [ "$RC" -eq 0 ]; then
+        if [ "${PQ_OK:-0}" -eq 1 ]; then
+            HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Post-Quantum Signature Verified</span>"
+            SHELL_TEXT="$GR✓ Ed25519 Verified$NC"; SHELL_TEXT2="$BL✓ Post-Quantum Verified$NC"
+        else
+            HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Integrity OK</span>"
+            SHELL_TEXT="$GR✓ Ed25519 Verified$NC"
+        fi
+    else
+        HEADER_TEXT="<span style=\"color:#ff5555;\">${ICON_ERR}Signature Checks Failed</span><br><span style=\"color:#ff5555;font-weight:normal;\">${ICON_ERR}Untrusted or Missing Signatures</span>"
+        SHELL_TEXT="$RD✕ Signatures Failed$NC"
+    fi
+    return "$RC"
+}
+
+get_usb() {
+    [ -n "$ROOT_PATH" ] && return 0
+    ROOT_PATH="$(awk '$1 ~ /^\/dev\/sd/ && $2 ~ /^\/tmp\/mnt\// {print $2}' /proc/mounts | sort -u | head -n 1)"
 }
 
 ssh_init () {
@@ -514,70 +638,6 @@ get_ssh_nodes() {
     grep '>2$' |
     awk -F '>' '{print $2 "|" $3}' |
     sort -t . -k 4,4n)
-}
-
-get_hex_to_ansi() {
-    PK='\033[38;5;211m'; LG='\033[38;5;82m'; MP='\033[38;5;133m'
-    RD='\033[38;5;196m'; NB='\033[38;5;39m'; OR='\033[38;5;208m'
-    YW='\033[38;5;226m'; SB='\033[38;5;75m'; BK='\033[30m'
-    WT='\033[38;5;231m'; MT='\033[38;5;86m'; DG='\033[0;90m'
-    case "$1" in
-        "#0096ff") echo -e "$NB" ;;
-        "#30d158") echo -e "$LG" ;;
-        "#bf40bf") echo -e "$MP" ;;
-        "#ffd60a") echo -e "$YW" ;;
-        "#64d2ff") echo -e "$SB" ;;
-        "#ff9500") echo -e "$OR" ;;
-        "#ff453a") echo -e "$RD" ;;
-        "#ffffff") echo -e "$WT" ;;
-        "#555555") echo -e "$DG" ;;
-        "#ff70a6") echo -e "$PK" ;;
-        "#64ffda") echo -e "$MT" ;;
-        "#000000") echo -e "$DG" ;;
-        *)         echo -e "$NC" ;;
-    esac
-}
-
-get_hex_ansi_selection() {
-    menu_vars; MB=30
-    printb "╔══════════════════════════════╗"
-    printm "      Hex Color Pallete"
-    printb "╠══════════════════════════════╣"
-    printm ""
-    printm " $NB (1)  Neon-Blue (#0096ff)"
-    printm " $LG (2)  Lime-Green (#30d158)"
-    printm " $MP (3)  Med-Purple (#bf40bf)"
-    printm " $YW (4)  Yellow (#ffd60a)"
-    printm " $SB (5)  SkyBlue (#64d2ff)"
-    printm " $OR (6)  Orange (#ff9500)"
-    printm " $RD (7)  Red (#ff453a)"
-    printm " $WT (8)  White (#ffffff)"
-    printm " $DG (9)  Dark Gray (#555555)"
-    printm " $PK (10) Light-Pink (#ff70a6)"
-    printm " $MT (11) Mint-Green (#64ffda)"
-    printm " $DG (12) Black (#000000)"
-    printm ""
-    printb "╚══════════════════════════════╝"
-    printf "%b" "$menu_buffer"
-    while true; do
-        selection
-        case "$choice" in
-            1)  selected_hex="#0096ff"; selected_ansi="$NB" ;;
-            2)  selected_hex="#30d158"; selected_ansi="$LG" ;;
-            3)  selected_hex="#bf40bf"; selected_ansi="$MP" ;;
-            4)  selected_hex="#ffd60a"; selected_ansi="$YW" ;;
-            5)  selected_hex="#64d2ff"; selected_ansi="$SB" ;;
-            6)  selected_hex="#ff9500"; selected_ansi="$OR" ;;
-            7)  selected_hex="#ff453a"; selected_ansi="$RD" ;;
-            8)  selected_hex="#ffffff"; selected_ansi="$WT" ;;
-            9)  selected_hex="#555555"; selected_ansi="$DG" ;;
-            10) selected_hex="#ff70a6"; selected_ansi="$PK" ;;
-            11) selected_hex="#64ffda"; selected_ansi="$MT" ;;
-            12) selected_hex="#000000"; selected_ansi="$DG" ;;
-            *) freeze 2; continue ;;
-        esac
-        break
-    done
 }
 
 do_install() {
@@ -662,89 +722,6 @@ do_install() {
     pause
 }
 
-get_ed25519_pubkey() {
-    cat << 'EOF'
------BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAu5/h3RJDIzXY/QuN5iFsFbZOe2og/Raj5Z+ntbqBVbs=
------END PUBLIC KEY-----
-EOF
-}
-
-get_pq_pubkey() {
-    cat << 'EOF'
------BEGIN PUBLIC KEY-----
-MDAwCwYJYIZIAWUDBAMUAyEAj3XJ2u4uTh6e1AEUHnp6kLV4raeFlTe/aO89akrj
-Nxg=
------END PUBLIC KEY-----
-EOF
-}
-
-get_openssl() {
-    local bin
-    for bin in "/opt/bin/openssl" "/usr/sbin/openssl" "/usr/bin/openssl" "openssl"; do
-        if "$bin" pkeyutl -help 2>&1 | grep -q "rawin"; then
-            echo "$bin"
-            return 0
-        fi
-    done
-    return 1
-}
-
-verify_file_sigs() {
-    local OPENSSL="$1"
-    local FILE="$2"
-    local SIG1="$3"
-    local SIG2="$4"
-    local TMP_PUB1="/tmp/wr_pub1.$$"
-    local TMP_PUB2="/tmp/wr_pub2.$$"
-    local TMP_HASH="/tmp/wr_hash.$$"
-    local TMP_SIG2_BIN="/tmp/wr_sig2.$$"
-
-    PQ_OK=0
-    [ -f "$FILE" ] && [ -s "$SIG1" ] && [ -s "$SIG2" ] || return 1
-
-    get_ed25519_pubkey > "$TMP_PUB1"
-    if ! "$OPENSSL" pkeyutl -verify -pubin -inkey "$TMP_PUB1" -rawin -in "$FILE" -sigfile "$SIG1" >/dev/null 2>&1; then
-        rm -f "$TMP_PUB1"
-        return 1
-    fi
-    rm -f "$TMP_PUB1"
-
-    get_pq_pubkey > "$TMP_PUB2"
-    if ! "$OPENSSL" pkey -pubin -in "$TMP_PUB2" -noout >/dev/null 2>&1; then
-        rm -f "$TMP_PUB2"
-        return 1
-    fi
-    if ! do_hash_check "$FILE" | cut -c1-64 > "$TMP_HASH" || [ ! -s "$TMP_HASH" ]; then
-        rm -f "$TMP_PUB2" "$TMP_HASH"
-        return 1
-    fi
-
-    "$OPENSSL" base64 -d -A -in "$SIG2" -out "$TMP_SIG2_BIN" 2>/dev/null
-    if [ -s "$TMP_SIG2_BIN" ] && \
-       "$OPENSSL" pkeyutl -verify -pubin -inkey "$TMP_PUB2" -rawin -in "$TMP_HASH" -sigfile "$TMP_SIG2_BIN" >/dev/null 2>&1; then
-        PQ_OK=1
-        rm -f "$TMP_PUB2" "$TMP_HASH" "$TMP_SIG2_BIN"
-        return 0
-    fi
-    rm -f "$TMP_PUB2" "$TMP_HASH" "$TMP_SIG2_BIN"
-    return 1
-}
-
-wr_curl() {
-    local url="$1" out="$2" max_t="${3:-25}" rc=0
-    curl -sfL --connect-timeout 10 --max-time "$max_t" --retry 3 --retry-delay 1 "$url" -o "$out" 2>/dev/null
-    rc=$?
-    if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
-        curl -4 -sfL --connect-timeout 10 --max-time "$max_t" --retry 2 --retry-delay 1 "$url" -o "$out" 2>/dev/null
-        rc=$?
-    fi
-    if [ "$rc" -eq 0 ] && [ ! -s "$out" ]; then
-        return 1
-    fi
-    return "$rc"
-}
-
 do_update() {
     local OPENSSL
     OPENSSL=$(get_openssl)
@@ -809,44 +786,21 @@ do_update() {
     fi
 }
 
-do_verify_signature() {
-    local TARGET_SCRIPT="${1:-$REPORT_SCRIPT}"
-    local TARGET_SIG="${2:-${TARGET_SCRIPT}.sig}"
-    local TARGET_SIG2="${3:-${TARGET_SCRIPT}.sig2}"
-    local RC=1
-
-    local OPENSSL
-    OPENSSL=$(get_openssl)
-
-    if [ -z "$OPENSSL" ]; then
-        HEADER_TEXT="⚠ Verification Unavailable<br><span style=\"color:#ffaa00;font-weight:normal;\">Requires Entware openssl-util</span>"
-        SHELL_TEXT="$YL⚠ Verification Unavailable (opkg install openssl-util)$NC"
+ScriptUpdateFromAMTM() {
+    doScriptUpdateFromAMTM=true
+    if [ "$doScriptUpdateFromAMTM" != "true" ]; then
+        printf "Automatic updates via AMTM are currently disabled."
         return 1
     fi
-
-    if verify_file_sigs "$OPENSSL" "$TARGET_SCRIPT" "$TARGET_SIG" "$TARGET_SIG2"; then
-        RC=0
+    if [ "$1" = "check" ]; then return 0; fi
+    if check_github force && do_update; then
+        echo -e "  [+] Downloading latest version (v$REMOTE_VERSION)\n\n"
+        echo -e "  [✓] Wireless Report SSH successfully updated.\n"
+		send_counter update
+        sys_log "AMTM Update: (v$REMOTE_VERSION) successfully installed."
+		return 0
     fi
-
-    ICON_ED="<svg style=\"vertical-align:-2px;margin-right:4px;\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\"><path fill=\"#34d399\" d=\"M12 1l3.09 2.26L19 2.7l.72 3.87L23 8.83l-1.58 3.6L23 16.03l-3.28 2.26L19 22.16l-3.91-.56L12 23.86l-3.09-2.26L5 22.16l-.72-3.87L1 16.03l1.58-3.6L1 8.83l3.28-2.26L5 2.7l3.91.56L12 1z\"/><path fill=\"none\" stroke=\"#0b141a\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M8 12.5l2.7 2.7L16.5 9.4\"/></svg>"
-
-    ICON_PQ="<svg style=\"vertical-align:-2px;margin-right:4px;\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\"><path fill=\"#38bdf8\" d=\"M12 2L4 5.5v6.2c0 5.1 3.4 9.8 8 11.3 4.6-1.5 8-6.2 8-11.3V5.5L12 2z\"/><path fill=\"none\" stroke=\"#0b141a\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M8.5 12.3l2.4 2.4 4.8-4.8\"/></svg>"
-
-    ICON_ERR="<svg style=\"vertical-align:-2px;margin-right:4px;\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\"><path fill=\"#ff5555\" d=\"M12 2L4 5.5v6.2c0 5.1 3.4 9.8 8 11.3 4.6-1.5 8-6.2 8-11.3V5.5L12 2z\"/><path fill=\"none\" stroke=\"#0b141a\" stroke-width=\"2.6\" stroke-linecap=\"round\" d=\"M9 9l6 6M15 9l-6 6\"/></svg>"
-
-    if [ "$RC" -eq 0 ]; then
-        if [ "${PQ_OK:-0}" -eq 1 ]; then
-            HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Post-Quantum Signature Verified</span>"
-            SHELL_TEXT="$GR✓ Ed25519 Verified$NC"; SHELL_TEXT2="$BL✓ Post-Quantum Verified$NC"
-        else
-            HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Integrity OK</span>"
-            SHELL_TEXT="$GR✓ Ed25519 Verified$NC"
-        fi
-    else
-        HEADER_TEXT="<span style=\"color:#ff5555;\">${ICON_ERR}Signature Checks Failed</span><br><span style=\"color:#ff5555;font-weight:normal;\">${ICON_ERR}Untrusted or Missing Signatures</span>"
-        SHELL_TEXT="$RD✕ Signatures Failed$NC"
-    fi
-    return "$RC"
+    return 1
 }
 
 last_update() {
@@ -867,23 +821,6 @@ last_check() {
     else
         echo "LAST_CHECK=\"$LAST_CHECK\"" >> "$CONFIG"
     fi
-}
-
-ScriptUpdateFromAMTM() {
-    doScriptUpdateFromAMTM=true
-    if [ "$doScriptUpdateFromAMTM" != "true" ]; then
-        printf "Automatic updates via AMTM are currently disabled."
-        return 1
-    fi
-    if [ "$1" = "check" ]; then return 0; fi
-    if check_github force && do_update; then
-        echo -e "  [+] Downloading latest version (v$REMOTE_VERSION)\n\n"
-        echo -e "  [✓] Wireless Report SSH successfully updated.\n"
-		send_counter update
-        sys_log "AMTM Update: (v$REMOTE_VERSION) successfully installed."
-		return 0
-    fi
-    return 1
 }
 
 webui_update() {
@@ -1031,6 +968,70 @@ do_uninstall() {
     send_counter uninst
     sys_log "(v$SCRIPT_VERSION) successfully uninstalled."
 	exit 0
+}
+
+get_hex_to_ansi() {
+    PK='\033[38;5;211m'; LG='\033[38;5;82m'; MP='\033[38;5;133m'
+    RD='\033[38;5;196m'; NB='\033[38;5;39m'; OR='\033[38;5;208m'
+    YW='\033[38;5;226m'; SB='\033[38;5;75m'; BK='\033[30m'
+    WT='\033[38;5;231m'; MT='\033[38;5;86m'; DG='\033[0;90m'
+    case "$1" in
+        "#0096ff") echo -e "$NB" ;;
+        "#30d158") echo -e "$LG" ;;
+        "#bf40bf") echo -e "$MP" ;;
+        "#ffd60a") echo -e "$YW" ;;
+        "#64d2ff") echo -e "$SB" ;;
+        "#ff9500") echo -e "$OR" ;;
+        "#ff453a") echo -e "$RD" ;;
+        "#ffffff") echo -e "$WT" ;;
+        "#555555") echo -e "$DG" ;;
+        "#ff70a6") echo -e "$PK" ;;
+        "#64ffda") echo -e "$MT" ;;
+        "#000000") echo -e "$DG" ;;
+        *)         echo -e "$NC" ;;
+    esac
+}
+
+get_hex_ansi_selection() {
+    menu_vars; MB=30
+    printb "╔══════════════════════════════╗"
+    printm "      Hex Color Pallete"
+    printb "╠══════════════════════════════╣"
+    printm ""
+    printm " $NB (1)  Neon-Blue (#0096ff)"
+    printm " $LG (2)  Lime-Green (#30d158)"
+    printm " $MP (3)  Med-Purple (#bf40bf)"
+    printm " $YW (4)  Yellow (#ffd60a)"
+    printm " $SB (5)  SkyBlue (#64d2ff)"
+    printm " $OR (6)  Orange (#ff9500)"
+    printm " $RD (7)  Red (#ff453a)"
+    printm " $WT (8)  White (#ffffff)"
+    printm " $DG (9)  Dark Gray (#555555)"
+    printm " $PK (10) Light-Pink (#ff70a6)"
+    printm " $MT (11) Mint-Green (#64ffda)"
+    printm " $DG (12) Black (#000000)"
+    printm ""
+    printb "╚══════════════════════════════╝"
+    printf "%b" "$menu_buffer"
+    while true; do
+        selection
+        case "$choice" in
+            1)  selected_hex="#0096ff"; selected_ansi="$NB" ;;
+            2)  selected_hex="#30d158"; selected_ansi="$LG" ;;
+            3)  selected_hex="#bf40bf"; selected_ansi="$MP" ;;
+            4)  selected_hex="#ffd60a"; selected_ansi="$YW" ;;
+            5)  selected_hex="#64d2ff"; selected_ansi="$SB" ;;
+            6)  selected_hex="#ff9500"; selected_ansi="$OR" ;;
+            7)  selected_hex="#ff453a"; selected_ansi="$RD" ;;
+            8)  selected_hex="#ffffff"; selected_ansi="$WT" ;;
+            9)  selected_hex="#555555"; selected_ansi="$DG" ;;
+            10) selected_hex="#ff70a6"; selected_ansi="$PK" ;;
+            11) selected_hex="#64ffda"; selected_ansi="$MT" ;;
+            12) selected_hex="#000000"; selected_ansi="$DG" ;;
+            *) freeze 2; continue ;;
+        esac
+        break
+    done
 }
 
 set_temp_date() {
