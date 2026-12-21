@@ -471,7 +471,7 @@ check_github() {
         if [ -n "$REMOTE_VERSION" ]; then
             rc=0
             if [ -f "$REPORT_SCRIPT" ]; then
-                if command -v cmp >/dev/null 2>&1; then
+                if [ -x /usr/bin/cmp ] || [ -x /opt/bin/cmp ]; then
                     if cmp -s "$REPORT_SCRIPT" "$remote_tmp" >/dev/null 2>&1; then
                         LOCAL_HASH="same"; REMOTE_HASH="same"
                     else
