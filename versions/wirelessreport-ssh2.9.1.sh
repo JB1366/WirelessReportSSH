@@ -471,7 +471,7 @@ check_github() {
         if [ -n "$REMOTE_VERSION" ]; then
             rc=0
             if [ -f "$REPORT_SCRIPT" ]; then
-                if command -v cmp >/dev/null 2>&1; then
+                if [ -x /usr/bin/cmp ] || [ -x /opt/bin/cmp ]; then
                     if cmp -s "$REPORT_SCRIPT" "$remote_tmp" >/dev/null 2>&1; then
                         LOCAL_HASH="same"; REMOTE_HASH="same"
                     else
@@ -727,9 +727,10 @@ do_install() {
     echo -e "$YL    in the ASUS WebGUI and select the Wireless Report SSH tab on the far right.$NC\n"
     echo -e "$BL[i] Tip: On router only install, you can add node(s) later."
     echo -e "$BL    Use option #7 in SSH menu to authenticate new node(s).$NC\n\n"
-
-    case "$install" in 1) install=""; exit 0 ;; esac
     pause
+    export WR_JUST_UPDATED=1
+    exec "$REPORT_SCRIPT" install "$@"
+    echo -e "$RD[!]Error: Failed to restart script!$NC" >&2; exit 1
 }
 
 do_update() {
