@@ -145,6 +145,7 @@ check_version() {
         fi
     fi
     if [ "$STATE" != "$prev_state" ] || [ ! -f "$CONFIG" ]; then
+        mkdir -p "$(dirname "$CONFIG")"
         if [ -f "$CONFIG" ]; then
             grep -v '^STATE=' "$CONFIG" > "${CONFIG}.tmp" 2>/dev/null || : > "${CONFIG}.tmp"
         else
