@@ -546,17 +546,19 @@ verify_file_sigs() {
     local TMP_PUB1="/tmp/wr_pub1.$$"
     local TMP_PUB2="/tmp/wr_pub2.$$"
     local TMP_HASH="/tmp/wr_hash.$$"
+    local TMP_SIG1_BIN="/tmp/wr_sig1.$$"
     local TMP_SIG2_BIN="/tmp/wr_sig2.$$"
 
     PQ_OK=0
     [ -f "$FILE" ] && [ -s "$SIG1" ] && [ -s "$SIG2" ] || return 1
 
+    "$OPENSSL" base64 -d -A -in "$SIG1" -out "$TMP_SIG1_BIN" 2>/dev/null
     get_ed25519_pubkey > "$TMP_PUB1"
-    if ! "$OPENSSL" pkeyutl -verify -pubin -inkey "$TMP_PUB1" -rawin -in "$FILE" -sigfile "$SIG1" >/dev/null 2>&1; then
-        rm -f "$TMP_PUB1"
+    if [ ! -s "$TMP_SIG1_BIN" ] || ! "$OPENSSL" pkeyutl -verify -pubin -inkey "$TMP_PUB1" -rawin -in "$FILE" -sigfile "$TMP_SIG1_BIN" >/dev/null 2>&1; then
+        rm -f "$TMP_PUB1" "$TMP_SIG1_BIN"
         return 1
     fi
-    rm -f "$TMP_PUB1"
+    rm -f "$TMP_PUB1" "$TMP_SIG1_BIN"
 
     get_pq_pubkey > "$TMP_PUB2"
     if ! "$OPENSSL" pkey -pubin -in "$TMP_PUB2" -noout >/dev/null 2>&1; then
