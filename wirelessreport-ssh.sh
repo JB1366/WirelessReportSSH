@@ -728,8 +728,9 @@ do_install() {
     echo -e "$BL[i] Tip: On router only install, you can add node(s) later."
     echo -e "$BL    Use option #7 in SSH menu to authenticate new node(s).$NC\n\n"
 
-    case "$install" in 1) install=""; exit 0 ;; esac
-    pause
+    export WR_JUST_UPDATED=1
+    exec "$REPORT_SCRIPT" install "$@"
+    echo -e "$RD[!]Error: Failed to restart script!$NC" >&2; exit 1
 }
 
 do_update() {
