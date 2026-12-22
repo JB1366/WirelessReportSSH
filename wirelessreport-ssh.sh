@@ -24,10 +24,8 @@
 #                                                                 #
 #                    Original SSH Version                         #
 #═════════════════════════════════════════════════════════════════#
-#        shellcheck shell=sh disable=SC2086,SC2155,SC3043         #
-#═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.9.1"
+SCRIPT_VERSION="2.9.2"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -84,7 +82,7 @@ install_menu() {
         printb "╔═════════════════════════════════════════════════════════════╗"
         check_version
         printb "╠═════════════════════════════════════════════════════════════╣"
-        printr "  $MM"                                           "$SHELL_TEXT  "
+        printr "  $TIME"                                         "$SHELL_TEXT  "
         printr ""                                               "$SHELL_TEXT2  "
         printm "  $N1  Install/Update"
         printm "  $N2  Uninstall"
@@ -391,7 +389,7 @@ menu_time_color() {
     DU="$TC°$TEMP_UNIT$NC"
     CT="$TC$CUR_TIME$NC"
     B_COLOR=${B_COLOR:-$BL}
-    MM="$B_COLOR$CUR_TIME$NC"
+    TIME="$B_COLOR$CUR_TIME$NC"
 
     DATE_USA="$GR$(date +'%b-%-d %-H:%M:%S')$NC"
     DATE_INTL="$GR$(date +'%d-%b %-H:%M:%S')$NC"
@@ -466,7 +464,7 @@ check_github() {
         REMOTE_VERSION=""; LOCAL_HASH=""; REMOTE_HASH=""
     fi
 
-    if wr_curl "$GITHUB" "$remote_tmp" 25; then
+    if wr_curl "$GITHUB" "$remote_tmp" 10; then
         REMOTE_VERSION=$(awk -F'"' '/^SCRIPT_VERSION="/ { gsub(/[^0-9.]/, "", $2); print $2; exit }' "$remote_tmp")
         if [ -n "$REMOTE_VERSION" ]; then
             rc=0
@@ -586,8 +584,8 @@ do_verify_signature() {
     local TARGET_SCRIPT="${1:-$REPORT_SCRIPT}"
     local TARGET_SIG="${2:-${TARGET_SCRIPT}.sig}"
     local TARGET_SIG2="${3:-${TARGET_SCRIPT}.sig2}"
+    SHELL_TEXT2=""
     local RC=1
-
     local OPENSSL
     OPENSSL=$(get_openssl)
 
@@ -753,7 +751,7 @@ do_update() {
 
         if verify_file_sigs "$OPENSSL" "$TEMP_SCRIPT" "$TEMP_SIG" "$TEMP_SIG2"; then
             echo -e "\n$YL  [✓] Ed25519 Signature verified.$NC"
-            [ "$PQ_OK" -eq 1 ] && echo -e "$YL  [✓] Post-Quantum Signature verified.$NC"
+            [ "${PQ_OK:-0}" -eq 1 ] && echo -e "$YL  [✓] Post-Quantum Signature verified.$NC"
 
             cp "$TEMP_SIG" "${REPORT_SCRIPT}.sig.tmp" && mv -f "${REPORT_SCRIPT}.sig.tmp" "${REPORT_SCRIPT}.sig"
             if [ -s "$TEMP_SIG2" ]; then
@@ -3437,7 +3435,6 @@ run_report() {
 #  Node Scan(s)   #
 #═════════════════#
 read -r START_RUNTIME _ < /proc/uptime
-check_github
 
 NODE_DATA="/tmp/node_data"
 rm -rf "$NODE_DATA" 2>/dev/null
@@ -3451,7 +3448,7 @@ for line in $SSH_NODES; do
 	(
 		/usr/bin/ssh -p "$SSH_PORT" -i "$SSH_KEY" -o StrictHostKeyChecking=no -o BatchMode=yes "${NODE_USER}@${IP}" "
 			NODE_COUNT=0
-			if ifconfig -a | grep -q "ath"; then
+			if ifconfig -a | grep -qE '^ath[0-9]'; then
                 HW_ENGINE=\"QCA\"
                 ALL_IFACES=\$(ifconfig -a | grep -oE \"(ath|wl)[0-9]*(\.[0-9]+)?\")
             elif [ -f \"/usr/sbin/wl\" ] || [ -f \"/usr/bin/wl\" ]; then
@@ -3558,13 +3555,13 @@ for line in $SSH_NODES; do
 						;;
 				esac
 			done
-            echo \"TEMP|\$(cut -c1-2 /sys/class/thermal/thermal_zone0/temp 2>/dev/null)\"
+            echo \"TEMP|\$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)\"
             echo \"LOAD|\$(cut -d' ' -f1 /proc/loadavg)\"
             echo \"UPTIME|\$(cut -d. -f1 /proc/uptime)\"
             echo \"firmver|\$(nvram get firmver | tr -d '.')\"
             echo \"buildno|\$(nvram get buildno)\"
             echo \"extendno|\$(nvram get extendno)\"
-            if [ "$RADIO_TEMPS" = "1" ]; then
+            if [ \"$RADIO_TEMPS\" = \"1\" ]; then
                 NODE_ROUTER=\$(nvram get productid 2>/dev/null)
                 for iface in \$ALL_IFACES; do
                     case \"\$iface\" in
@@ -3635,11 +3632,11 @@ read -r M_TP < /sys/class/thermal/thermal_zone0/temp 2>/dev/null
 read -r M_LOAD _ < /proc/loadavg
 read -r M_UP _ < /proc/uptime; M_UP=${M_UP%.*}
 
-M_TEMP=$(get_temp_unit $(( ${M_TP} / 1000 )))
+M_TEMP=$(get_temp_unit $(( ${M_TP:-0} / 1000 )))
 MC_TEMP=$(get_temp_class_cpu "$M_TEMP")
 MC_LOAD=$(get_load_class "$M_LOAD")
 M_UPTIME=$(get_router_uptime "$M_UP")
-MB_TIME=$(( $(date +%s) - M_UP ))
+MB_TIME=$(( $(date +%s) - ${M_UP:-0} ))
 M_BOOT=$(date -d @$MB_TIME "$D_FMT")
 M_FWVERSION="$fwVersion"
 
@@ -3710,7 +3707,7 @@ wait
 BULLET=" <span style='color:white; font-size: 14px;'>•</span> "
 BULLET_LG=" <span style='color:white; font-size: 20px;'>•</span> "
 NODE_NAMES=""; NODE_TEMPS=""; NODE_LOADS=""; NODE_BOOTTIMES=""; NODE_UPTIMES=""
-NODE_TOTALS=""; COLOR_INDEX=0; NUMBERED_NODE=0; NODE_DEVICE_TOTAL=0
+NODE_TOTALS=""; COLOR_INDEX=0; NUMBERED_NODE=0; NODE_DEVICE_TOTAL=0; NODE_FWVERSIONS=""
 NOW_EPOCH=$(date +%s)
 
 for line in $SSH_NODES; do
@@ -3749,7 +3746,7 @@ for line in $SSH_NODES; do
 		NC_TEMP=$(get_temp_class_cpu "$N_TEMP")
         NC_LOAD=$(get_load_class "$N_LOAD")
         N_UPTIME=$(get_router_uptime "$N_UPTIME_RAW")
-		N_BOOT=$(date -d @$(( NOW_EPOCH - ${N_UPTIME_RAW} )) "$D_FMT")
+		N_BOOT=$(date -d @$(( NOW_EPOCH - ${N_UPTIME_RAW:-0} )) "$D_FMT")
         N_FWVERSION="${N_FIRMVER}.${N_BUILDNO}_${N_EXTENDNO}"
 
         get_node_radios
@@ -3802,6 +3799,7 @@ MAIN_DEVICE_TOTAL="<span class='main-color'>${MAIN_DEVICE_TOTAL}</span>"
 NODE_DEVICE_TOTAL="<span class='stat-cool'>${NODE_DEVICE_TOTAL}</span>"
 get_all_radio_row
 
+check_github
 get_theme
 runtime_tracking
 do_numbered_node
@@ -6512,11 +6510,6 @@ HTML
 
 rm -rf "$ARP_CACHE" "$YAZ_CACHE" "$CUSTOM_CLIENTS_CACHE" "$NODE_DATA" 2>/dev/null
 rm -rf "$DEVICE_LIST_CACHE" "$DHCPSTATIC_CACHE" "$LEASES_CACHE" 2>/dev/null
-
-# can remove in later versions after 2.8.9
-for old_dir in /tmp/mnt/*/wirelessreport-ssh "$INSTALL_DIR/data"; do
-    [ -d "$old_dir" ] && rm -rf "$old_dir" 2>/dev/null
-done
 }
 
 case "$1" in
