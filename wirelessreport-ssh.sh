@@ -82,8 +82,8 @@ install_menu() {
         printb "╔═════════════════════════════════════════════════════════════╗"
         check_version
         printb "╠═════════════════════════════════════════════════════════════╣"
-        printr "  $TIME"                                         "$SHELL_TEXT  "
-        printr ""                                               "$SHELL_TEXT2  "
+        printr "  $TIME"                                             "$VERIFY  "
+        printr ""                                                   "$VERIFY2  "
         printm "  $N1  Install/Update"
         printm "  $N2  Uninstall"
         printm "  $N3  Set Temp Unit & Date Format"
@@ -208,15 +208,15 @@ check_version() {
         *)
             case "$STATE" in
                 OFFLINE)
-                    printr " $STATUS $RD[Offline]"                              "[GitHub Unreachable]  " ;;
+                    printr " $STATUS $RD[Offline]" "[GitHub Unreachable]  " ;;
                 NOT_INSTALLED)
                     printr " $STATUS $GR[Not Installed]$NC" "Latest Available:$GR v$REMOTE_VERSION$NC  " ;;
                 OUTDATED)
-                    printr " $STATUS $GR[New Version ${WH}v$REMOTE_VERSION$GR Available]"   "$CURRENT  " ;;
+                    printr " $STATUS $GR[New Version ${WH}v$REMOTE_VERSION$GR Available]" "$CURRENT  " ;;
                 HASH_DIFF)
-                    printr " $STATUS $GR[Hash Update Available]"                            "$CURRENT  " ;;
+                    printr " $STATUS $GR[Hash Update Available]" "$CURRENT  " ;;
                 UP_TO_DATE|*)
-                    printr " $STATUS $GR[Up to date]"                                       "$CURRENT  " ;;
+                    printr " $STATUS $GR[Up to date]" "$CURRENT  " ;;
             esac
             ;;
     esac
@@ -502,36 +502,36 @@ GHCACHE
 }
 
 get_ed25519_pubkey() {
-    cat << 'EOF'
+    cat << 'EDKEY'
 -----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAu5/h3RJDIzXY/QuN5iFsFbZOe2og/Raj5Z+ntbqBVbs=
 -----END PUBLIC KEY-----
-EOF
+EDKEY
 }
 
 get_pq_pubkey() {
-    cat << 'EOF'
+    cat << 'PQKEY'
 -----BEGIN PUBLIC KEY-----
 MDAwCwYJYIZIAWUDBAMUAyEAj3XJ2u4uTh6e1AEUHnp6kLV4raeFlTe/aO89akrj
 Nxg=
 -----END PUBLIC KEY-----
-EOF
+PQKEY
 }
 
 get_openssl() {
-    local bin tmp
-    tmp="/tmp/wr_pq.$$.pem"
-    rm -f "$tmp"
-    get_pq_pubkey > "$tmp"
-    for bin in /usr/sbin/openssl /usr/bin/openssl /opt/bin/openssl; do
-        [ -x "$bin" ] || continue
-        if "$bin" pkey -pubin -in "$tmp" -noout >/dev/null 2>&1; then
-            rm -f "$tmp"
-            printf '%s\n' "$bin"
+    local BIN TMP
+    TMP="/tmp/wr_pq.$$.pem"
+    rm -f "$TMP"
+    get_pq_pubkey > "$TMP"
+    for BIN in /usr/sbin/openssl /usr/bin/openssl /opt/bin/openssl; do
+        [ -x "$BIN" ] || continue
+        if "$BIN" pkey -pubin -in "$TMP" -noout >/dev/null 2>&1; then
+            rm -f "$TMP"
+            printf '%s\n' "$BIN"
             return 0
         fi
     done
-    rm -f "$tmp"
+    rm -f "$TMP"
     return 1
 }
 
@@ -582,14 +582,15 @@ do_verify_signature() {
     local TARGET_SCRIPT="${1:-$REPORT_SCRIPT}"
     local TARGET_SIG="${2:-${TARGET_SCRIPT}.sig}"
     local TARGET_SIG2="${3:-${TARGET_SCRIPT}.sig2}"
-    SHELL_TEXT2=""
+    VERIFY2=""
     local RC=1
     local OPENSSL
     OPENSSL=$(get_openssl)
 
     if [ -z "$OPENSSL" ]; then
-        HEADER_TEXT="⚠ Verification Unavailable<br><span style=\"color:#ffaa00;font-weight:normal;\">Requires Entware openssl-util</span>"
-        SHELL_TEXT="$YL⚠ Verification Unavailable (opkg install openssl-util)$NC"
+        HEADER_VERIFY="⚠ Verification Unavailable \
+        <br><span style=\"color:#ffaa00;font-weight:normal;\">Requires Entware openssl-util</span>"
+        VERIFY="$YL⚠ Verification Unavailable (opkg install openssl-util)$NC"
         return 1
     fi
 
@@ -605,15 +606,15 @@ do_verify_signature() {
 
     if [ "$RC" -eq 0 ]; then
         if [ "${PQ_OK:-0}" -eq 1 ]; then
-            HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Post-Quantum Signature Verified</span>"
-            SHELL_TEXT="$GR✓ Ed25519 Verified$NC"; SHELL_TEXT2="$BL✓ Post-Quantum Verified$NC"
+            HEADER_VERIFY="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Post-Quantum Signature Verified</span>"
+            VERIFY="$GR✓ Ed25519 Verified$NC"; VERIFY2="$BL✓ Post-Quantum Verified$NC"
         else
-            HEADER_TEXT="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Integrity OK</span>"
-            SHELL_TEXT="$GR✓ Ed25519 Verified$NC"
+            HEADER_VERIFY="<span style=\"color:#34d399;\">${ICON_ED}Ed25519 Signature Verified</span><br><span style=\"color:#38bdf8;font-weight:normal;\">${ICON_PQ}Integrity OK</span>"
+            VERIFY="$GR✓ Ed25519 Verified$NC"
         fi
     else
-        HEADER_TEXT="<span style=\"color:#ff5555;\">${ICON_ERR}Signature Checks Failed</span><br><span style=\"color:#ff5555;font-weight:normal;\">${ICON_ERR}Untrusted or Missing Signatures</span>"
-        SHELL_TEXT="$RD✕ Signatures Failed$NC"
+        HEADER_VERIFY="<span style=\"color:#ff5555;\">${ICON_ERR}Signature Checks Failed</span><br><span style=\"color:#ff5555;font-weight:normal;\">${ICON_ERR}Untrusted or Missing Signatures</span>"
+        VERIFY="$RD✕ Signatures Failed$NC"
     fi
     return "$RC"
 }
@@ -4951,7 +4952,7 @@ cat <<HTML >> "$WEB_PAGE"
                                 <h1 class="header-title wr-cyber-header">
                                     <span class="wr-cyber-text">WIRELESS REPORT SSH</span>
                                 </h1>
-                                <span class="header-box">$HEADER_TEXT</span>
+                                <span class="header-box">$HEADER_VERIFY</span>
                             </div>
                         </div>
                         <span id="liveClock" class="live-time"></span>
