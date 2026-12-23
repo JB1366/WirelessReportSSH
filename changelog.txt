@@ -2,6 +2,7 @@
 # Wireless Report - Changelog #
 #=============================#
 
+v2.9.2-add fileless verification.
 v2.9.1-adjust ED signing key to base64.
 v2.9.0-minor updates.
 v2.8.9-minor updates.
