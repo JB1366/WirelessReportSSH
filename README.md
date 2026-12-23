@@ -1,7 +1,7 @@
 $\color{blue}{\Large\text{Wireless Report SSH}}$<br>
 **Developer:** JB_1366<br><br>
 
-$\color{blue}{\text{Install:}}$
+$\color{blue}{\Large\text{Install:}}$
 ```
 curl -sfL https://raw.githubusercontent.com/JB1366/WirelessReportSSH/main/wirelessreport-ssh.sh \
 -o /tmp/wirelessreport-ssh.sh && sh /tmp/wirelessreport-ssh.sh install
