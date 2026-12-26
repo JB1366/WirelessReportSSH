@@ -1,7 +1,6 @@
 $\color{blue}{\Large\text{Wireless Report SSH}}$<br>
 **Developer:** JB_1366<br><br>
 [![GitHub Release](https://img.shields.io/github/v/release/JB1366/WirelessReportSSH?display_name=tag)](https://github.com/JB1366/WirelessReportSSH/releases)
-[![GitHub Downloads](https://img.shields.io/github/downloads/JB1366/WirelessReportSSH/total)](https://github.com/JB1366/WirelessReportSSH/releases)
 
 $\color{blue}{\Large\text{Install:}}$
 ```
