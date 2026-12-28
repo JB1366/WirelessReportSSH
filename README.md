@@ -15,7 +15,7 @@ $\color{blue}{\Large\text{ECDSA P-521 / SHA-256 Fingerprint:}}$
 ```
 \
 \
-$\color{blue}{\Large\text{PQ-ML-DSA-87 / SHA-256 Fingerprint:}}$
+$\color{blue}{\Large\text{ML-DSA-87 / SHA-256 Fingerprint:}}$
 ```
 cd19d37c928f379c31423555b3c9796c69bc952e6841a720f4467515381fa8a4
 ```
