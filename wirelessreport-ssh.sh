@@ -25,7 +25,7 @@
 #                     Original SSH Version                        #
 #═════════════════════════════════════════════════════════════════#
 
-SCRIPT_VERSION="2.9.4"
+SCRIPT_VERSION="2.9.5"
 INSTALL_DIR="/jffs/addons/wirelessreport-ssh"
 REPORT_SCRIPT="$INSTALL_DIR/wirelessreport-ssh.sh"
 CONFIG="$INSTALL_DIR/webui-ssh.conf"
@@ -980,12 +980,15 @@ ScriptUpdateFromAMTM() {
         return 1
     fi
     if [ "$1" = "check" ]; then return 0; fi
-    if check_github force && do_update; then
+    #AG-2.9.4
+    if check_github force; then
         echo -e "  [+] Downloading latest version (v$REMOTE_VERSION)\n\n"
-        echo -e "  [✓] Wireless Report SSH successfully updated.\n"
-		send_counter update
-        sys_log "AMTM Update: (v$REMOTE_VERSION) successfully installed."
-		return 0
+        if do_update; then
+             echo -e "  [✓] Wireless Report SSH successfully updated.\n"
+             send_counter update
+             sys_log "AMTM Update: (v$REMOTE_VERSION) successfully installed."
+             return 0
+        fi
     fi
     return 1
 }
@@ -1013,7 +1016,19 @@ last_check() {
 webui_update() {
     send_counter update
     sys_log "WebUI Update: (v$REMOTE_VERSION) successfully installed."
-    check_github force
+
+    #AG-2.9.4 Refresh cache state without downloading the entire script a 3rd time
+    local now_ts
+    now_ts=$(date +%s)
+    get_github_source
+
+    cat <<GHCACHE > "$GITHUB_CACHE"
+GH_CACHE_TS=$now_ts
+GH_CACHE_BRANCH="$BRANCH_NAME"
+REMOTE_VERSION="$REMOTE_VERSION"
+LOCAL_HASH="same"
+REMOTE_HASH="same"
+GHCACHE
 }
 
 send_counter() {
@@ -1360,7 +1375,8 @@ set_device_nicknames() {
                     NEW_LOC=$(nvram get cfg_alias)
                     sed -i '/^MAIN_NICK=/d' "$CONFIG"
                     if [ -n "$NEW_LOC" ]; then
-                        echo "MAIN_NICK=\"$NEW_LOC\"" >> "$CONFIG"
+                        #AG-2.9.4
+                        echo "MAIN_NICK=\"$(esc_sh "$NEW_LOC")\"" >> "$CONFIG"
                         printf "\n    ${MAIN_CLR}$OLD_NAME -> $NEW_LOC$NC"; sleep 1
                     else
                         unset MAIN_NICK
@@ -1382,7 +1398,8 @@ set_device_nicknames() {
                         HEX_CLR=$(echo "$NODE_COLORS" | awk -v i="$node_idx" '{print $i}')
                         NODE_CLR=$(get_hex_to_ansi "$HEX_CLR")
                         if [ -n "$NODE_LOC" ]; then
-                            echo "NODE_NICK_$CLEAN_IP=\"$NODE_LOC\"" >> "$CONFIG"
+                            #AG-2.9.4
+                            echo "NODE_NICK_$CLEAN_IP=\"$(esc_sh "$NODE_LOC")\"" >> "$CONFIG"
                             printf "\n    ${NODE_CLR}${OLD_NICK:-$MODEL} -> $NODE_LOC$NC"; sleep 1
                         else
                             eval "unset NODE_NICK_$CLEAN_IP"
@@ -1402,7 +1419,8 @@ set_device_nicknames() {
                     if [ -n "$manual_main" ]; then
                         manual_main="${manual_main:0:25}"
                         sed -i '/^MAIN_NICK=/d' "$CONFIG"
-                        echo "MAIN_NICK=\"$manual_main\"" >> "$CONFIG"
+                        #AG-2.9.4
+                        echo "MAIN_NICK=\"$(esc_sh "$manual_main")\"" >> "$CONFIG"
                     fi
                     node_idx=1
                     for node in $SSH_NODES; do
@@ -1419,7 +1437,8 @@ set_device_nicknames() {
                         if [ -n "$input_node" ]; then
                             input_node="${input_node:0:25}"
                             sed -i "/^NODE_NICK_$CLEAN_IP=/d" "$CONFIG"
-                            echo "NODE_NICK_$CLEAN_IP=\"$input_node\"" >> "$CONFIG"
+                            #AG-2.9.4
+                            echo "NODE_NICK_$CLEAN_IP=\"$(esc_sh "$input_node")\"" >> "$CONFIG"
                         fi
                         node_idx=$((node_idx + 1))
                     done
@@ -1440,7 +1459,6 @@ set_device_colors() {
     local CLEAN_IP active_color nick_var_name node_display_name display_color formatted_ip
     local node_choice default_node_pool next_color target_name target_hex target_node target_ip
     local target_CLEAN_IP target_nick_var target_prompt_color selected_hex new_string step color_choice
-    local node_display_names=""
 
     main_name=$(nvram get productid)
     main_ip=$(nvram get lan_ipaddr)
@@ -1485,7 +1503,6 @@ set_device_colors() {
             nick_var_name="NODE_NICK_${CLEAN_IP}"
             node_display_name=$(eval echo \"\${$nick_var_name}\")
             node_display_name="${node_display_name:-$MODEL}"
-            node_display_names="${node_display_names}${node_display_names:+ }$node_display_name"
             display_color=$(get_hex_to_ansi "$active_color")
             formatted_ip=$(printf "(%s)" "$IP")
 
@@ -1530,7 +1547,19 @@ set_device_colors() {
                 target_name="${MAIN_NICK:-$main_name}"
                 target_hex="$m_color_hex"
             else
-                target_name=$(echo "$node_display_names" | awk -v n="$node_choice" '{print $n}')
+                #AG-2.9.4
+                local lookup_idx=1 l_node l_model l_ip l_clean l_nick_var
+                for l_node in $SSH_NODES; do
+                    if [ "$lookup_idx" -eq "$node_choice" ]; then
+                        l_model="${l_node%%|*}"
+                        l_ip="${l_node#*|}"
+                        l_clean=$(printf '%s' "$l_ip" | tr '.' '_')
+                        l_nick_var="NODE_NICK_${l_clean}"
+                        eval "target_name=\"\${$l_nick_var:-$l_model}\""
+                        break
+                    fi
+                    lookup_idx=$((lookup_idx + 1))
+                done
                 target_hex=$(echo "$working_colors" | awk -v col="$node_choice" '{print $col}')
             fi
             selected_hex=""
@@ -1794,6 +1823,13 @@ do_runtime_tracking() {
     fi
 }
 
+#AG-2.9.4
+do_runtime_logcheck() {
+    if [ "$NEW_RTIME" = "1" ] && [ "$RTIME_LOG" != "1" ]; then
+        do_runtime_tracking_log
+    fi
+}
+
 do_runtime_tracking_log() {
     case "$RTIME_LOG" in
         1) NEW_LOG="0" ;;
@@ -1920,12 +1956,15 @@ do_tableheaders() {
     fi
 }
 
+#AG-2.9.4
 do_radiotemps() {
-    if grep -q "RADIO_TEMPS=" "$CONFIG"; then
+    if grep -qE '^[[:space:]]*RADIO_TEMPS=' "$CONFIG"; then
         case "$RADIO_TEMPS" in 1) NEW_WF="0" ;; *) NEW_WF="1" ;; esac
-        sed -i "s/RADIO_TEMPS=.*/RADIO_TEMPS=\"$NEW_WF\"/" "$CONFIG"
+        sed -i "s/^[[:space:]]*RADIO_TEMPS=.*/RADIO_TEMPS=\"$NEW_WF\"/" "$CONFIG"
+        RADIO_TEMPS="$NEW_WF"
     else
         echo 'RADIO_TEMPS="0"' >> "$CONFIG"
+        RADIO_TEMPS="0"
     fi
 }
 
@@ -2223,7 +2262,9 @@ go_developer() {
                     file_viewer "menuTree.js" "$TEMP_MENU"
                     ;;
                 7)
-                    sort -u -o "$CONFIG" "$CONFIG"
+                    #AG-2.9.4
+                    awk -F= '/^[A-Za-z_][A-Za-z0-9_]*=/ { val[$1]=$0; next } { print } END { for (k in val) print val[k] }' "$CONFIG" |
+                    sort -o "${CONFIG}.tmp" && mv -f "${CONFIG}.tmp" "$CONFIG"
                     file_viewer "CONFIG" "$CONFIG"
                     ;;
                 8)
@@ -2509,6 +2550,9 @@ node_auth() {
     echo -e "$NC               Verifying Node Authentication                        "
     echo -e "$B_COLOR═══════════════════════════════════════════════════════════════"
     echo -e "                                                                       "
+    #AG-2.9.4
+    VALID_NODES=""
+    any_success=0
     get_ssh_nodes
     if [ -z "$AIMESH_NODES" ]; then
         echo -e "$RD[!] No AiMesh Nodes detected in NVRAM.$NC"
@@ -2527,18 +2571,21 @@ node_auth() {
             SSH_ERR=$(/usr/bin/ssh -p "$SSH_PORT" -i "$SSH_KEY" -o StrictHostKeyChecking=no -o BatchMode=yes "${NODE_USER}@${IP}" "exit" 2>&1 >/dev/null)
             SSH_RC=$?
 			if [ -n "$SSH_ERR" ]; then
-                echo "$SSH_ERR" | while read -r line; do ssh_error_log "$line"; done
+                #AG-2.9.4
+                echo "$SSH_ERR" | while read -r err_line; do ssh_error_log "$err_line"; done
             fi
 
             if [ "$SSH_RC" -eq 0 ]; then
 				echo -e "$GR[✓] AUTHENTICATED$NC"
 				any_success=$((any_success + 1))
 				VALID_NODES="$VALID_NODES $ROUTER|$IP"
-                if ! grep -q "$IP" /jffs/.ssh/known_hosts 2>/dev/null; then
+                #AG-2.9.4
+                if ! awk -v ip="$IP" '$1 == ip || index($1, ip ",") == 1 || index($1, "[" ip "]") == 1 { found=1 } END { exit !found }' /jffs/.ssh/known_hosts 2>/dev/null; then
 					echo -ne "    Capturing fingerprint & updating known_hosts "
 					dbclient -y -p "$SSH_PORT" "$IP" "exit" > /dev/null 2>&1
-                    if grep -q "$IP" /root/.ssh/known_hosts 2>/dev/null; then
-						grep "$IP" /root/.ssh/known_hosts >> /jffs/.ssh/known_hosts
+                    #AG-2.9.4
+                    if awk -v ip="$IP" '$1 == ip || index($1, ip ",") == 1 || index($1, "[" ip "]") == 1 { found=1 } END { exit !found }' /root/.ssh/known_hosts 2>/dev/null; then
+                        awk -v ip="$IP" '$1 == ip || index($1, ip ",") == 1 || index($1, "[" ip "]") == 1' /root/.ssh/known_hosts >> /jffs/.ssh/known_hosts
 						sort -u /jffs/.ssh/known_hosts -o /jffs/.ssh/known_hosts
 						echo -e "$GR[✓] DONE$NC"
                         new_nodes=$((new_nodes + 1))
@@ -2613,6 +2660,11 @@ node_auth() {
     fi
 }
 
+#AG-2.9.4
+esc_sh() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g; s/`/\\`/g'
+}
+
 freeze() { printf "\033[%dA\033[J" "${1:-1}"; }
 
 goodbye() { clear; hasta_la_vista; exit 0; }
@@ -2637,8 +2689,8 @@ selection() {
     printf "$SELECTION"
     read -r choice
     case "$choice" in
-        secret) go_developer; break ;;
-        dev) set_github_branch; break ;;
+        secret|SECRET) go_developer; break ;;
+        dev|DEV) set_github_branch; break ;;
         e|E) if [ "$use_e" = false ]; then goodbye; elif [ "$use_c" = false ]; then break 3; else break 2; fi ;;
         q|Q) goodbye ;;
         z|Z) if [ "$use_z" = true ]; then install_menu; fi ;;
@@ -2819,7 +2871,8 @@ get_theme() {
 do_numbered_node() {
     NTOTAL="<span class='right-arrow'>—›</span> $NODE_TOTALS"
     case "$NUMBERED_NODE" in
-        0) ROUTER_ONLY='style="display: none !important;"'; ALL_DEVICES="$MAIN_DEVICE_TOTAL"; return ;;
+        #AG-2.9.4
+        0) TS=14; US=""; ROUTER_ONLY='style="display: none !important;"'; ALL_DEVICES="$MAIN_DEVICE_TOTAL"; return ;;
         1) TS=14; US=""; NTOTAL=""  ;;
         2) TS=14; US="" ;;
         3) TS=14; US="uptime-style" ;;
@@ -2889,13 +2942,16 @@ web_update_time() {
 
 get_temp_unit() {
     local t_unit=$1
-    case "$t_unit" in ""|*[!0-9.]*) echo "--"; return ;; esac
+    #AG-2.9.4
+    case "$t_unit" in ""|*[!0-9.-]*|"."|"-") echo "--"; return ;; esac
     case "$TEMP_UNIT" in
         C)
             echo "${t_unit}°C"
             ;;
         *)
-            local f_temp=$(( (t_unit * 9 + (t_unit >= 0 ? 2 : -2)) / 5 + 32 ))
+            #AG-2.9.4
+            local f_temp
+            f_temp=$(awk -v c="$t_unit" 'BEGIN { printf "%.0f", (c * 9 / 5) + 32 }')
             echo "${f_temp}°F"
             ;;
     esac
@@ -3159,7 +3215,7 @@ get_band() {
 
         # Dual-Band Mapping Specific
         # Models: DSL-AX82U, RT-AX86U/S
-        *AX82U*|*AX86U)
+        *AX82U*|*AX86U|*AX86S*)
             case "$iface" in
                 wl0*|eth5*) Label="2.4G" ;;
                 wl1*|eth6*) Label="5G" ;;
@@ -3296,7 +3352,7 @@ get_hostcolor_node() {
 }
 
 get_row() {
-	ROW="<tr data-mac='$mac'>
+    ROW="<tr data-mac='$mac'>
 		<td style='text-align:left;'>$name</td>
 		<td>
 			<span class='mac-val' data-sort='$mac'>$mac</span>
@@ -3307,7 +3363,7 @@ get_row() {
 		</td>
 		<td style='$rssi_style' data-sort='$rxtx_val'>$rxtx</td>
 		<td>
-			<span class='ssid-val' data-sort='$ssid'>$ssid</span>
+            <span class='ssid-val' data-sort='$ssid'>$ssid</span>
 			<span class='iface-val' data-sort='$iface'>$iface</span>
 		</td>
 		<td data-sort='$sort'><span class='$class'>$Label$t_width</span></td>
@@ -3496,7 +3552,8 @@ get_node_radio_row() {
             [ "$has_content" -ne 1 ] && continue
             eval "band_accumulated=\$NODE_BAND_${var_safe_key}"
             if [ -n "$band_accumulated" ]; then
-                display_key="${band_key//__/-}"
+                #AG-2.9.4
+                display_key="$band_key"
                 item_html="<span>${display_key}: ${band_accumulated}</span>"
                 case "$NODE_RADIO_ROW" in
                     *"$display_key:"*) ;;
@@ -3534,7 +3591,8 @@ get_all_radio_row() {
 
                     case "$combined" in
                         *°*)
-                            display_key="${band_key//__/-}"
+                            #AG-2.9.4
+                            display_key="$band_key"
                             item_html="<span>${display_key}: ${combined}</span>"
                             if [ "$NUMBERED_NODE" -ge 3 ] && [ "$band_key" = "$target_break" ] && [ -n "$ALL_RADIO_ROW" ]; then
                             ALL_RADIO_ROW="${ALL_RADIO_ROW}<div class=\"radio-temp-spacer\"></div>"
@@ -3559,19 +3617,19 @@ main_init() {
 }
 
 do_button_labels() {
-    GRE="<span style='color: #30d158;'>"; RED="<span style='color: #ff453a;'>"
-    SP="</span>"; ON="${GRE}On$SP"; OFF="${RED}Off$SP"
+    local GRE="<span style='color: #30d158;'>"; local RED="<span style='color: #ff453a;'>"
+    local SP="</span>"; local ON="${GRE}On$SP"; local OFF="${RED}Off$SP"
     case "$BACKHAUL" in 1) BH_LABEL="Backhaul $ON" ;; *) BH_LABEL="Backhaul $OFF" ;; esac
-    case "$HOSTNAME_COLOR" in 1) HN_STATUS="Colored" ;; *) HN_STATUS="Numbered" ;; esac
+    case "$HOSTNAME_COLOR" in 1) HN_LABEL="Hostname ${GRE}Colored$SP" ;; *) HN_LABEL="Hostname ${RED}Numbered$SP" ;; esac
     case "$IPPAD" in 2) IP_STATUS="Last 2 Octets" ;; 1) IP_STATUS="Last Octet" ;; *) IP_STATUS="Disabled" ;; esac
     case "$RADIO_TEMPS" in 1) RT_LABEL="Radio Temps $ON" ;; *) RT_LABEL="Radio Temps $OFF" ;; esac
     case "$RTIME" in 1) RN_LABEL="Runtime $ON" ;; *) RN_LABEL="Runtime $OFF" ;; esac
     case "$RS_HIST" in 1) RS_LABEL="RSSI Tooltips $ON" ;; *) RS_LABEL="RSSI Tooltips $OFF" ;; esac
     case "$SHOW_FW" in 1) FW_LABEL="Firmware $ON" ;; *) FW_LABEL="Firmware $OFF" ;; esac
-    case "$TABLE_HEADERS" in 1) TH_LABEL="Table Headers $ON" ;; *) TH_LABEL="Table Headers $OFF " ;; esac
-    case "$THEME" in ORIGINAL) TH_STATUS="Original" ;; DARKMODE) TH_STATUS="Darkmode" ;; ASUS_WEBUI) TH_STATUS="AsusUI" ;; esac
+    case "$TABLE_HEADERS" in 1) TH_LABEL="Table Headers $ON" ;; *) TH_LABEL="Table Headers $OFF" ;; esac
+    case "$THEME" in ORIGINAL) TH_STATUS="Original" ;; DARKMODE) TH_STATUS="Darkmode" ;; ASUS_WEBUI) TH_STATUS="AsusUI" ;; *) TH_STATUS="Original" ;; esac
     UT_LABEL="Uptime Pulse ${GRE}${PULSE_MINS:-15}m$SP"
-    case "$RADIO_TEMPS" in 0) RADIO_ON='style="display: none !important;"' ;; *) RADIO_ON="" ;; esac
+    case "$RADIO_TEMPS" in 1) RADIO_ON="" ;; *) RADIO_ON='style="display:none !important;"' ;; esac
     case "$SHOW_FW" in 1) FW_ON="" ;; *) FW_ON='style="display:none !important;"' ;; esac
 }
 
@@ -3682,7 +3740,7 @@ for line in $SSH_NODES; do
                     MTK)
 						IFACE_INFO=\$(iw dev \"\$iface\" info 2>/dev/null)
 						LIVE_CHAN=\$(echo \"\$IFACE_INFO\" | grep \"channel\" | grep -oE '[0-9]+' | head -n1)
-						BASE_IFACE=\$(echo \"\$iface\" | sed 's/[0-9]\$/0/')
+						BASE_IFACE=\$(echo \"\$iface\" | sed 's/[0-9]*\$/0/')
 						if [ \"\$BASE_IFACE\" = \"\$(nvram get wl2_ifname)\" ]; then PREFIX=\"wl2\"
 						elif [ \"\$BASE_IFACE\" = \"\$(nvram get wl1_ifname)\" ]; then PREFIX=\"wl1\"
 						else PREFIX=\"wl0\"; fi
@@ -3711,7 +3769,7 @@ for line in $SSH_NODES; do
 								function flush_mtk() {
 									if (mac != \"\") printf \"DATA|%s|%s|%d|%d|MAX_MTK|%s|%s|%s|%s|\\n\", mac, rssi, int(tx), int(rx), sn, iface, c_width, uptime
 								}
-								/^Station/ { flush_mtk(); mac=toupper(\$2); rssi=\"-60\"; tx=0; rx=0; uptime=\"0\"; c_width=def_w }
+								/^Station/ { flush_mtk(); mac=toupper(\$2); rssi=\"\"; tx=0; rx=0; uptime=\"0\"; c_width=def_w }
 								/signal:/ && !/last ack/ { gsub(/[^0-9-]/, \"\", \$2); rssi=\$2 }
 								/tx bitrate:/ { tx=\$3; if (\$0 ~ /[0-9]+MHz/) { match(\$0, /[0-9]+MHz/); str=substr(\$0, RSTART, RLENGTH); gsub(/[^0-9]/, \"\", str); c_width=str } else c_width=\"20\" }
 								/rx bitrate:/ { rx=\$3 }
@@ -3739,7 +3797,7 @@ for line in $SSH_NODES; do
                         case \"\$raw_num\" in
                             *[!0-9]*|'') ;;
                             *)
-                                C_VAL=\$(( (raw_num / 2) + 20 ))
+                                C_VAL=\$(( ((raw_num + 1) / 2) + 20 ))
                                 echo \"RADIOTEMP|\$NODE_ROUTER|\$iface|\$C_VAL\"
                                 ;;
                         esac
@@ -3763,6 +3821,9 @@ T_EXCL=0; T_GOOD=0; T_FAIR=0; T_POOR=0
 YAZDHCP="/jffs/addons/YazDHCP.d/DHCP_clients"
 if [ -f "$YAZDHCP" ]; then
     awk -F',' 'NR>1 {print toupper($1) "|" $2 "|" $3}' "$YAZDHCP" > "$YAZ_CACHE"
+#AG-2.9.4
+else
+    rm -f "$YAZ_CACHE"
 fi
 
 awk '$0 ~ /0x2/ {print toupper($4)"|"$1}' /proc/net/arp > "$ARP_CACHE"
@@ -3948,9 +4009,10 @@ EOF
 		NODE_BOOTTIMES="${NODE_BOOTTIMES}${NODE_BOOTTIMES:+$BULLET}<span style='color:$NODE_COLOR;'>$N_BOOT</span>"
         NODE_TOTALS="${NODE_TOTALS}${NODE_TOTALS:+$BULLET}<span style='color:$NODE_COLOR;'>$NODE_DEVICES</span>"
         NODE_FWVERSIONS="${NODE_FWVERSIONS}${NODE_FWVERSIONS:+$BULLET}<span style='color:$NODE_COLOR;'>$N_FWVERSION</span>"
-        get_node_radio_row
     fi
 done
+#AG-2.9.4
+get_node_radio_row
 
 #════════════════════════#
 #  All Devices Assembly  #
@@ -4601,11 +4663,11 @@ cat <<HTML >> "$WEB_PAGE"
     }
 
     table.report_table .mac-val {
-        $MAC_COLOR;
+        $MAC_COLOR
     }
 
     table.report_table .ip-val {
-        $IP_COLOR;
+        $IP_COLOR
     }
 
     table.report_table.show-ip .mac-val {
@@ -5166,7 +5228,7 @@ cat <<HTML >> "$WEB_PAGE"
                                 </div>
 
                                 <div class="button-row">
-                                    <button class="button-tables" data-status="$HN_STATUS" onclick="hostColor(this)">Hostname</button>
+                                    <button class="button-tables" onclick="hostColor(this)">$HN_LABEL</button>
                                     <button class="button-tables" onclick="showFirmware(this)">$FW_LABEL</button>
                                     <button class="button-tables" onclick="radioTemps(this)">$RT_LABEL</button>
                                     <button class="button-tables" onclick="tableHeaders(this)">$TH_LABEL</button>
@@ -6149,7 +6211,7 @@ function hostColor(btn) {
                 window.location.reload();
             }
             if (btn) {
-                btn.innerText = "Hostname";
+                btn.innerText = "Colored⇄Numbered";
             }
         }, 1000);
     })
@@ -6524,6 +6586,8 @@ function openPopout() {
     if (!mCol || !nCol) return;
     mCol = mCol.cloneNode(true);
     nCol = nCol.cloneNode(true);
+    mCol.removeAttribute('id');
+    nCol.removeAttribute('id');
 
     [mCol, nCol].forEach(col => {
         let radioRow = col.querySelector('.radio-temp-row');
@@ -6603,9 +6667,13 @@ function setFullButtonState(isFull) {
     btn.classList.toggle('active', isFull);
 }
 
-document.addEventListener('fullscreenchange', function() {
-    var container = document.getElementById('wifiReportContainer');
-    setFullButtonState(document.fullscreenElement === container);
+// #AG-2.9.4
+['fullscreenchange', 'webkitfullscreenchange'].forEach(function(evtName) {
+    document.addEventListener(evtName, function() {
+        var container = document.getElementById('wifiReportContainer');
+        var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        setFullButtonState(fsEl === container);
+    });
 });
 
 function toggleWideView(forceState) {
@@ -6713,7 +6781,8 @@ case "$1" in
         ;;
     *runtimetracking)
         do_runtime_tracking
-        do_runtime_tracking_log
+        #AG-2.9.4
+        do_runtime_logcheck
         ;;
     *showfirmware)
         do_showfirmware
@@ -6729,8 +6798,10 @@ case "$1" in
         ;;
     *update)
         check_github force
-        do_update
-        webui_update
+        #AG-2.9.4
+        if do_update; then
+            webui_update
+        fi
         ;;
     *utpulse*)
         do_uptime_pulse "$1"
@@ -6746,109 +6817,109 @@ case "$1" in
 		run_report
         ;;
 esac
-#Signature: sigmon/1 project=WirelessReportSSH file=wirelessreport-ssh.sh version=2.9.4 sig=ecdsa-p521-sha512 key=sha256:684b7b8e1c0b01784cc323603e4ee0e7422b83d77f8ba48d0333723a2eaea4ab pq=ML-DSA-87 pqkey=sha256:cd19d37c928f379c31423555b3c9796c69bc952e6841a720f4467515381fa8a4
-#Signed: 2026-12-30 22:25:35 UTC (v2.9.4)
+#Signature: sigmon/1 project=WirelessReportSSH file=wirelessreport-ssh.sh version=2.9.5 sig=ecdsa-p521-sha512 key=sha256:684b7b8e1c0b01784cc323603e4ee0e7422b83d77f8ba48d0333723a2eaea4ab pq=ML-DSA-87 pqkey=sha256:cd19d37c928f379c31423555b3c9796c69bc952e6841a720f4467515381fa8a4
+#Signed: 2027-01-01 21:45:30 UTC (v2.9.5)
 #-----BEGIN ML-DSA-87 SIGNATURE-----
-#e4sInpsswitrFdUYiGKDsGn9i3zuYGmIoGbGIWMPjDNMoEA1d70P2j6W2TW6XiWO
-#dRIGVHwa8lBdgdeO3wVc+hOHrvv1JpCteDuXhg4quTMibTaF2rZ4fbmCiTH/Gt0z
-#4DoIwm8Z4qoQrfYtuF2IoL5wXeQ/HBVcE1LUM2WGxVki6YfLmc/buVecTISc/nKK
-#u1r7SbjSrnHxX16mIGfTerlytP0BpJHUgqKAN9s93rY5vX9W/gohPSn5V//Nult4
-#+Z2Knk6LJsje34ERa0C2BpjFS26F2mOkWt9WFBUap2atb11/wpDJVJWF1CRLcY4l
-#GTfQFpT3EvZh7aU0zbbF6b3STlupDxyq62MGewrk1hASdRqB+w8t8I6AzD0XR3AR
-#WL8YZHrkiSKaDjUhbpEDg8AwaHsfEtZuk1imdbNsOZyWfDl6GYtfkj1vs3Da1F6m
-#bJcpIuIiBpvwl/7Kd3VwCoVoeS9UiSCOnU/I037MIDvKxtyCcz36ZvKsPsQwb4Hl
-#aQ47+xO6fiUF1Jr3KhntvxxbfRuaCnBXZsccwlvNDMm5AC0wQSY2LqpcoMps/tsS
-#mH2eZGHTTDDrgfoXW5somsCiEXk4Y9IiMfCvo1HoaWuryqbXE7iCJ8Kq5qrtBUPT
-#Mz8HZZg0RQsfFfbO1VfbqXcYIl89+TgjBEvt7Dpd3wYZr+1gfIarRvoSaCtVGk1S
-#GeU/aVKCfV+dBGCXYPOCFLWbUQ1OISFeDisptqgtppWJdCwc+yx9+RVu3nQoIQPc
-#u3etaX2kMIF+8lpcxEyUpDSkmVOFfmkCkbzJJuRmLvTV9ga6LZ3tmr5gnf4kfZ+c
-#jV+W1DGtIHUFq2yAoZYcVApm5hXLK1bTUAGrnuB9CzsfKy1ZmfFObXKEdGto9bfg
-#ZamPm2r4+Erqd81vgfqntw6wXI4o4W0G81PXyf3zHAFfKro/9b7emzyKmM6hKzLB
-#tpX32EmTPlHL7kkVJrgiLxnbJy8DmS6JJri4b6XkoAa+RIMBOM2Y6Y6nrYFmwJjw
-#mr7d5SbiDxbvM/wzDC8KrxM6mwafD2HX69zTT7pmQXqyIv2U2Y+5TwVX+R1Io0UK
-#suZTdMVely/Rw4eizA19Br7FcCeWBmfk46hzBbw7oJUFY7KpRePX7Hh0ORE4qb04
-#hNg4AaCAZ70Adc4e7kWEn95hv00XPiIB9X+R4Bw1pWrbiRBgabJfdwiJZinwvEtV
-#fGULjFzefDM5KczeWEz191nhWU1Jiqn4hWP7qmdL7vUS1UmbUrukf2vjRFmLV5iq
-#XLCgqoZXGRRZ2d/PP+Xzh4nHROOQ/srbyVLzBshLsVNcGiMBVUzIyqxRJcLm3OXA
-#P9P8yjFaawSP5Fs8Ijo2UU6dy0lbQ7e5Jj1BAyuv9SJ+ehqSY2EuScf9q/qVRnLo
-#ntOZ4h9NpC/3YGBR//Xjq12kqvMHBnwPgrIuGo/gT7bFG7bw0ST/2GfDmmCCeICf
-#k9TChv+9NDmD+S+ZHdTRKLjw1qhDfoRQfZSG1EwiDO7jCDn6PFuRi94AQ2b3tPiw
-#Y+MaLikzCTLyzdEWqe7+H3cMt6zVn/6cODUdo9P9WzRCiVRUkfKGo0nF79Bb7pFN
-#ew6yUDfQGZnlslyr/6yFZfiUxPrhc95jWBope+FTNc9+kzli/3IJdDLIoBW3BFir
-#PQUrvovM0gg2IIXuCZkpBL7mPxSfk9XBg5LNvMnrPqT23HdLQYm1T2Xwjp1q9E2K
-#HvvWKb1whYO3ViFeVamL0hXfV48ZzyXxwvQiIJDPUnhtztZaL7GQuPN/yKl7gl7P
-#ULi3FeUzJUgkSpSK8wdG+eZAaofYJwsulDXijnOtWnV53o9HLQomRwvq0EEeJDa3
-#B1w/0meRZHykvQx0nvuxUkOe97QYt+Y0X2Vz+t6/iRpz36gKciP1d+hWTpHm00k7
-#zKelDUtYCsfrJW8OOvvycE1EEm5zqqTTASqWW62e94zHquVSvI/rqHTnn40n3YKD
-#LMNo73waqCb9CFFMAKR5fXYsd9MOLfiTxxRbluqEua/0XfxMmDXwSxze7F57FPhD
-#lyTrqrnb35rjZT1c2hebz7jBLPUkHV2BEx1okLTVM7Kk01xyYTN9tmwW3fBg7hHd
-#mZIEpCw4yIjaJkKoCpk+J2GPjU9Xf6jWqbFjHMDaNWvC8r/zUq8xveldf1BVSDEW
-#T0Zq5vkb4uyjj2j6Jp/eL5iTyyGuMOUs4PgspSY/tDkyj7ozl2AP8O71xltmcfhu
-#xXSl3WBMEJEEd7I7l9ENQ5TrHRNpPkk6SWt/agHQc700C7+hMMP6N6RFsr4HSVpL
-#qQuldEYKVP/7f34ndNWslALXekmDWJAN6Ba2A9sBQ6U7M8X0ugrCs5xK7giSUows
-#77JXDr9/MdqKosXZdtX86HLovpSDwAxZ9fb4NqaKoj4ZRE4M/6GWmm6s0x3DAwaw
-#tn9oIy7tWZn5IM9WSqHO+JnWEAHpbe7AZG3vc4kO6ACHNFOOcJYT3Sh7TEV0TSox
-#bMhFW4n48Tt6smHxqpIwLEb7daRWSzFVkR7v9VbRlOaVBvQ4U6qXEDxsYDVwA4iQ
-#945aCmgB+1dKKXm4+XC8U0uIi4jOEjKL1weUNHYKi7An9TzdWn7nTQbscmGq+QDz
-#wwni+T0iKGX4xpU3KUksuTlrnf9llwErV5zqCOBr+X/jbc32B+M2i0OhmvIt+qJz
-#6tR7J5PMFjmIGpEXoDCODUgOuIAQl7SVwQtWV3xnW8ffsjqkoFrOgYMeqeSMg7ns
-#6mfJ8uQd5l1rmh3R2dvc0gHnG9GKnGNryflIJlVUXz3NDVflvW6fs4m2+6l3z40i
-#b1eu62Impf+aw6y0rzx/llZ985OXftiDmbnZJTjO0sSPFrl4CUaE74hYHf0PJYcO
-#jfYCmLKuDJomTGstNEhYAs4yiPi3wkrmyqhA2hHj1ZE9CzXTl6uwS6r5xBToAv7+
-#oODqZJwruUYwuFMFsTF2RezbAstpvTjdPuE04QW2hmlIWkO/6x7qBVrpK7J5pTno
-#wC+aMAtWKw9R6gcTH31oRWbRXRM30xppAulRWdaCeEYouadetIxiVQ7MLbBJrWcG
-#GKStP4HMoT0jp2POFdvBn0cuXAdfh8gACO9htKXRLHS6ew02jGez5q5bTOmf8ADd
-#hZp/VdnowjulQU4XFsXFbl+kg47WPOKjVtNMal0adlJPkkcG8C70dB6EdDat/Eya
-#rUI1ITb6asG1jnP8oGi/X8lXj/xx2LWXV10ZJaItJunOlpYDCy2nYHv1gH/I1bTv
-#HE3gHVzH3jYp/kj7a08SvOpxayw/iNLMssi50Pb4TIxgNKPFQIFkoWKBEsBydL0N
-#8rtpQZSCuZqWv5KYH7YHhKTddWfHDDLlGBumvYmjvuIaX5j6TREjcCWkQjfdfm4c
-#q2GbM6ZuBurle8Aw4dTsg/J9rnEeHXf387NygaLXepkQ2/xt+ogJzSycB9LaMCRm
-#tJsek+4XgKfZe5BCWrEuOalMYkXbM3laH88wdHrsIEk+9z2tNTpORzeUWVZL/9yw
-#dolisXdWBj7kn4Ah/dUClTySZsRbKESYVd/cXeam1bZeX0E63A7h0vW+fQC/xNNQ
-#sQqEaKJVSewWza9j9SAgJbGpvDrSaMNbj/SfeOQc7yYRXl+5w+D2XUYxiU0z7eK7
-#S4vvylFPj6FVq0+JtAEy8iIHCG6iDnuKmc5h6fAO9JUx49bsWke+wEQVBxUF4MpP
-#KWl+7sh1IRebw66Uif6hZVZR59osc0OirV7jbXf8ozhvkmpyag2oqsrVBzLDEgPf
-#gA8ZY1ho0U22WDlVF2lbLT9uNQ8h4bqJBKtyvRqwBwDhch29oeFd9VnIckfr1qpb
-#3nqAPfINuuVda9bhhUAudeYnQhDFmYTmQwDk2D6q1cme+1+2TCnv/HmhmtQvyeFx
-#iAjhai5NbLup7v756/prMBK/m4MeJsaW0l2oSQwu3fb/c1z1Yvbur3qTNbP/DlkM
-#ArpD068gqIqC2nsJsSZcOiL1PHcA9jM6s8AbXDt67vBQqc7CiQVekxsX9wHfbm4P
-#s0/dwPgqS7v5sOzLtOYACnga8ecmup8/TXvmMkCcVFHKgC6Cz3prhG3StANeCFhF
-#0dhLCx5UwVqOh7qf/ejt122nulvhXjtNdfdMxvk5IPqEFWbRIZ/0Tyf6x1mpZDFv
-#XKj21NLITcSwYxzbJjSG4jF+EFNdYb/4AegedpOrPBuiXmbNhwXNVwg3nyPp9sF8
-#+Z5g6dQzbaYARyjCpPZiA1qcNWUjlqRc7KaYOvOb1MpSrzGlEuZw7q75zBIZBM2g
-#ziOlOR0kCfuAjughDL71p7Z2l6I+/Fs/QnKUzBwiraaQhxkwVcCm9kD7Yx/FF9Lq
-#Wu0EimkhFHpBVnkUFdjzIGi6rWzYrhT+PNmTaEYG1eTIF6A0/UXU7ImdKdUdXBiq
-#wM5gtUOaNFyCLXHX/dlKBoUQMY6JDxzYOqALr9KK04FiUiN2tlWamHXscRLrYo6U
-#hNGgakfGjVmS57xLchHWmeZ0c5AC/F89g+Zw+pgYmH9RRFDTB10/3vYW5qeGH2hD
-#3tVgC84ebTQdcIAA7zJiDLGFHJHr9yOw+sjeAU8bc1769HqJC6iEqVPqdMdt+Q0P
-#pPgjfVD5GDk3puzhP4gZNpGRiCNBdVFGbmDlXBxROhigPWPud1PI71+/f5OnzXCZ
-#9XNhsSz2VPZ4TbyzGOTJjN02dV1R8DjZtDUvktq/rFKy2sDZn18dNfGGaWcKkBSK
-#UYcLO0FdkSQceroQtJik9d68LuqfaHhrJKKtHetBT9cY29JkoFX2N77lW08udKZg
-#UqK6wgbrIH0GPu/LGyHGXR7cm0oXyi7Eq5yQuTfpv5evopVc3dBYftEki6/5+jNE
-#tzR3Hb/0HuYZiP1UKc22rGQiPIamnaiVhMNjRigLnGz5ualEZ3PlpBCPBh1dsxc3
-#eLtveQeyn1UJ6hqC5ReGQzsj8ppG4Yyvme/K8KU9v4DuILuQaArdvbKTETxIZKQV
-#VCKifvA7IVZMmezPldoj4gPT1mea0lV0OKw6Ng12EzqrAAPW0ibTWNYG8o88tfWh
-#VTTafkAqdMRFg0nu6ptmUOj9o0Y5hyajicWtvA6XSnoche8YHufrDbxDVNJ8URbb
-#lZleXeEmLb9RZC9rJ7tT00eYaa/i9J+qpbPU/LkKExeyHtunxNSSjaeOVFQhH2d1
-#frXaY7MFX7JPwQSZI2GFMwKa58fC1RH405Hr0o0vH5T98gOCFRY4cCCZD3yaEGwy
-#TmqV8fyo//sKNqDzemMYG5IMhBuG2YVDCAxyZajEAm8NzDAOocD+llA5aVvOCQ8K
-#NFeZg+StMZRAZzpmcqPBf8b6ocHh3jjfoo0ZOex+weJE2RdTcJXi1CjUJR2Qr7on
-#jdlJVej3ICjPZDuQw4jdz7bWiZtsCCy8Ye3dl8kzijHecRyQ0S4vyYXOJmQMorVR
-#An2Zrrh6y3rndmygU9o17KoNBH8zjfNt1RB6tqykJZ+kJYWZLgo2j412ye+5MPl9
-#jcXK3oSXqXBt0uwsobqsavhfxYRvT+SIm5lhYhShnSnCTmUn42LvYDA1HA7u4ljm
-#/dtYVfx5WWOzn3JtJ9I85jfN2WkNGjIwu/riI7gVqIsR+AYg7qBQCQxn8hwpR28F
-#eHYoER9kCP2Yhh4e2UqbJN6Cmzemr9+krmRRPjMqwgdKzdOnD+9xi3FD3LDNCp3+
-#vAXQ2WWM7rChtZjg4NPpJ0N+2pqtrqHPvwuEws3fqgUJLtDxIdnKYFkJC4Ufo1FB
-#C6IkJ/71MuSY/8MUaUDe0twXh6V1qUiGf6jDV2WJXfnpqIUrd704Zcu9QB3qNWqv
-#6W6cowZAQAboqoOBQfV0Wt3sWYo1Kegzd1fJmkTmNzIpmcpcHjHTquhuO7WXsODP
-#L4+AdmFEZz9SWP1fgjzxlcZ5wklNmnHDxIHwWeY0nLLJ/cCri89nq9rpHnD+iL8q
-#uh6XgAy1RhZHiknsm4ARInkxsif5MPn4nA9Ibt5oDN9cAY3q3ZxQLT4Ir2U0EzOs
-#YXhc6NC4uLLsf4kw2HeOMxynWEN9ytZsXtO6OVfu/S8KERsuNDtAjLa4+gYZMEZ9
-#q73K+vv8FF5sboavyzxEWltilMHIATI0Q0tafY2wP0jT2QImKoaP2eX8HTtglqXC
-#0OkAAAAAAAAAAAALFh0lLjI6Qg==
+#IoMDbiFqc/SGDK0SSN0G9oG7gUDwMf7rEGnW2rWNC68qsFnyBIFgirJjdYVqU/id
+#umEuNic962Hj5iauR/jm3//HryKyH1asAV+1G1cnvM7HmlwKblNCbMu2GUY4vyP7
+#WBOALLrbiRYs06OHLxdyvOMV4UZrqANeysnITlmt9apMFYn88laMuv9ikFnJmoIJ
+#4rmwwPgPYEoxZND5mGc806bOAFb0NjuSNn/FarcZcbPCgrbUbina0WVHotrbEJGu
+#Sf6zQa/O+I/8GeNMJeJyBs0lcqhcpQ9a4+hPWgXPgLgLoHa5rxsUJFYGFuklZCnC
+#xJswlG8LZuN+o3nhPFhCX1PtQIVpov3fG0aXD2qGJwqUHljmlukw8BgKnr9htvAH
+#HvTPbwjlCJfJfBqT+RP1g5PCUkzcaunj2nLzOHRtPK7tmVbXNKZqt7Q16oFva/xF
+#Qn4SGqYKEK/3CztXbhzBk3eNAspvPeH1oUYmA9PPRnjqOiY479keB4LoMCTKAIIr
+#Qmk2cCneMj8zaGL6qxoN6brheiMRlhpFaPE0vngpDlqm8PVHzGq1uDqKlWMOAUD1
+#3gmDLetHx0dZCzm0XutV7RCbxlBf9HPEGnklOp99CCzJV8v8lkxrKYcuVcSFbG3h
+#YSPYTuzfXr19dDc4b1e2BFEtH1LxBbmxMOnr3thnYp2MsVSMsFdvKbV5UexRq+P9
+#zi/9wiRJe3D0vsBmyh+vbkkGieS54A6EZb0emRQPqnvUAnhEgKmISPX3lN9oD/cY
+#yxo2Urk1jhYK3wmRYJyV8KGvjdXAuVA/RvokuwjhHNWLBLL+ATn32H38hkWQQRPs
+#Im0lHgG0iEpds8D6Mgj0wBIA0D8GvQPDNTR3qFT5cS9fKDnM/B7qbNSJwAmoYxWx
+#KGfGEqN3U0YvpLn1lY6BZ/aGgQEKW3w3xqgXaVL0em9VmimpQZxAVvhbE+AO63qA
+#fyua+30NN40ySif8ayQxra7/gG0KhtVc6iY/x2H3uLfA3zVjO8VG7K5HS80VWgDD
+#jtvhvtwWx4B7z1MWI1g+N+fHtcVLhVmIXkqL3nm/YcLph1/oj6EEXHSwS1NMj00l
+#omSLTQYAHj9ABuuxgcjEva5qA+w6JupGzasEWF3XMpli0Z4XygI/v0pAobSJpLXQ
+#AsFLWxnSoOpYT9+bMpzzA3nHbG4ujJl/rRqCRBomu3DQstxThJgnNnjzLxYVnBAI
+#kA5Zl6ZSaYyunQmRHr43yuGYgboWglxvTknIjEK4iiu7ra4VA9lHdK8xz+hPdaOD
+#yN8Ro4ZnYwu5v5ce7sX0RX8FioQXFgkCn3tZq5TdZS+LrEqIVH1cloDlaa9A5jTl
+#yO0s6ptFWNZBb/2FVwrbsPKpcSButroA1WPRGTxKvAwPjSIxvZ3Bv70JOtukh3KG
+#yYBGltunp/A+k0VKTTj2Kg4JxC5yysZZHM1CK0wYF2dksJBaw4ev8iV8glIzemhw
+#tvjgzcn2Wg+w8L1R8tyhl/9qBYNgYpK29y8kWlitdKTLmYNhcwcuQshRc7TIDHWz
+#5CfPZSVt1HUaTNUgzIJUG7rkjGSEUiOrsNBMs/Up7Ujo7P+blFO3eR6C+f2W1VWQ
+#S2GZo4G2qQqogvn5Ja1Ob+Hg5+rxOmdJYzHI8laAPVfLtRAoLBD54zjejvvu9si4
+#DCX9GvHzZ7zvu5eWQ2wprYrLOhFwhO3rih52J2MDyjCEXYWxg8KGLYqaluwMNmDr
+#ABbdFXyqZYNiBq/uBe+O6a90yc0Nx7Pnn7wtem6TXiWiFZy32gUVqW23616zmibN
+#9g1aYPq8MiEvDsnw8yT2pwmfmAuAfr9EEZOtquUgrctqNjPti5dXW1htAJLq0L+r
+#rhWR4VIGhHCdfYDrnMxdoxgEfeyzGc9jtcgUQfXOCgBn+zhQ0HsHM4zhPIhiapRs
+#pPKDR4aE3rk1AfjHBE9tNJ43N/UZ+zWiOwrnQbS1r+aio5dchIIIsNLp0XBHQBoi
+#BpDOg3aN8o0ZH3d4rJ6rqg6oo5nK6Xfwp98Gl+qHaMEu9Vm2wcsd6FH78j/7KHDY
+#10f9uIMempZjfsytZIKYM7Tg8zVJsEAIakH6yVq0odzM0W/mWx8DFjdIqSEajnHW
+#Wwr4H/xM77W5IFLjviSZh+Yu6swZtoabsx0jc707CUcLq4Kz/QAzHNb5KYLm1cxa
+#5EMPCFN+Wk5y4a7lZlYIFHGJbNlNPolC1J7TcflefLVPdu7bxjGel0O0l5BMyxtf
+#AkxDXdH8DEuf/ZT1krqSkq4lDp8draaP/BylhONkO4vhoAw19pWggbprVp9GLig4
+#GZg0/BO1JfTlgRdRVw1VSRQhM5ySqXYOo41PbbLexqzjs+6Y8gFMzbBe4BUFzmA3
+#ZPcuBJzXRkGqZSmg55t75tIlp7tscBu3mn/sVwUFQdkvzboxggAhG0NyrYtpGRxn
+#wKDT1RAaMpu8x1W8sxWJGKaafFLG+bUyYcC55ZMa2t9nDMhPIjNXomerIiPkjrxs
+#LG+uNgRGyj6LCsfU+7BZ7ub4QyirU7IG2efQ1VScPB4T824Qfdy0mJaBidmvmIz6
+#1dzfpG3CkkCl05aWEcgCZLXkpQnkzmZLXj3lnGHA0w/dHJklwdQpS3bf281XSTl3
+#hf/sqB9cB36BX79yzSq+5DhWfg4bZo163DOWwLP2LoK57AsKP9g4KOWSmNTiLn9L
+#AJtOAMSFsR95oJ/mMygesY66tzGWj0u4NIGOMJprsf2riIEmszD8trKVag9jvf+9
+#K8lV8/QK2q97m6z0a0vSL2VT0TSOOvvwKhiJPJPYzckZ4Pvmu8vEm3h0HJwjup16
+#xULxFCdNsoqNn6lboxDXpw/+ZXdBE9YWOpNiffFUwQSYubCfRMTTrqCkBE8NYrir
+#HQMKX52VNeJgeN9NZxuSfFJPv6yVsQpfGO3HDoyxyOwqO0Ivgm+ha7KIh/TDIevS
+#IL2XzWMT+c8rYayxI/KbKsCWzZLzV9owQ1K6ahzXzwNiHIYFZNamg8p3bUuC5Auq
+#6ZXnjEOkEtber9AGlh8aSHCu++NOTT9H1jXePb9rjkK6SzCnbM1roLh+cLyqQn5T
+#4tkkS/gbQJf63+gy7rj44AOyWmjbZjuP4iZoFkSW7XcauPsrBH17HIdwZ+8jVpDL
+#JhSC1M4NGZM9OIo84qUxFId3C7maNozB45oR/9M2Aj7eTlCpCUN0uAKaRcdYoYxt
+#BHj22T50AcWWsttO7ZAJa6GGeS6fVCPIRDaOj51jrorhNREv4dyFI6Hu7qXYiXp7
+#X4qUUwf+g4Nq7G09bOypWBhYKs1tP1vAqpfIpRCi+K+kl5RDOEcCnLISqnHgNTBE
+#LmvC6VHCGyLrBSv+S/UnXhspWH2IM+d6rzztbVH7wiFtctROUHqNDMV8DOAZxX0j
+#DRqp1J2UTodz5gfw1sDx5qrgxRfVIDL0O8Ji5Bl2KRamgXsbYnCBrRmZMI2Jstvt
+#mYWq1Uj/VIPEjxCDErYjsmGu2K2djyd6Dt45xNYAyAPffPfLGHk5Iy639+w1FFAP
+#+P40KEgCTzNbf8HBXCO3EEQA9fOW4CT6OvhVEmUAYueg9jZoxDvLcIMp+VsbUNq4
+#ut/+HvjAk3LhBGIxGZtQooPEqzi4s6r6ahiIG5QUK3J2aRj4nT2gF5ZqTFZHQRyL
+#/g4O2IV6XqljD7Z0AMeeJxh7t2432japOTVPIabvjMHA+rf1YaAtmqXIx9D1ousV
+#q5ZFAzST1q8j2WJyL7SzKZad5zQsqMcOAZJnIS+M4IFjASWJe/sBFVfrg6id//Yk
+#H+BH0mSmdQX2GiYQFVKkuMvnIYFakllf2GetANbdfe9QgFJ5/NZqQDYZferFvjJ4
+#fmrh2UrtxKdoXXyDyyB11iqql8CuupQF8bJ6iwZ959RenvzSk0na3yj1MLfgNWga
+#z5ITxOkJxZO8VARrcTfx6V2MP9hxOmziziQUIY7NKIKrovEVl/WXDwNBxXTejknM
+#THhZA7Fo5gDk1M1QvNQPmvApBor6nWxVX7ia7qj5I9pPGBbHG96E9BI9yao2CkvU
+#Ie47Be+eWTAPgzASKLTJTjlmj7KL4W80c5ZUH3GMXcJPWScxeZhmDiI2IcqyJ4EM
+#bh1yU4HTmDmLWz1lrHK84ICAmebJTvYl3W76HKph5fVZSfF6zMFt9PRBVoWEucsK
+#dONyxDIFmiArmfgH6VA22EZatqsIj/qINPcr0u9b8LYvfYScABaZr0xXtBHHaFS4
+#59LAu2UdMGgWmyMyOiU4yE6WsJgaZ52fzQMHS8+TinN3myPY/yYzUdTjEI7qbvgv
+#uf2pxPDh+8v/9hXlxZH7Pbokwjh7wRLhJe6qFa9Aa5sxSFXxqI3F1ZHiicK7FGWV
+#d36St7ePilhF6U3gNaGCCqRg0DCR58TCJl9Vs342FjrH1loVLrbhqrqTyg2hFl/d
+#L2JiukHHUEmd+Od7RM0Pt6KCDzTsfjDu4obEDUbzkle7bYM62VNj8hgY6hMxNV9K
+#YgJHywkGJyWtOn6Q7LIalSIqE5k7dlyFfpQJDUZd9V5cFFdKxH6BP1QpKfmXK3cX
+#3FQwfdpMCCEoUFNkfnSnMhqZ7c3q1TVgEQCgbsMG4vJCr6VFT7r2zQHvsHXnqDTD
+#1ywmOmlMg8qAMvD60T4JXNrlStKTv/Iqp6aFQEY864/i6C5+IM7FPh2+e37DwYX0
+#wa8GB5eTNK1dVzYyyTrQb8vzsnaKWpkHsAFurLoOAgPlnooKYsCBpR4F6HshyrdF
+#yV8zP0N9mdEPcTrHHhtTKx2RhZ95skXUt/A7TtfCDRUFSbHRUI4JWF73XIZzIMoW
+#82qF+k0GB7gsRoEjSFva9ymsYQILZuoiuhNA+5furVu1zQGJlewQ/exWpWeDFvA3
+#n3sOdFEdrOu9eZoiBEbsR0dYfhhkQXTgOSKUK9Hyqwh/oGplQUXZmt3TJd+hf9Kj
+#gd4OZxgRgpNyIFzLuXskHp1NQv4fy7OSZ6eMqyMdqJHzmRXfXd3w6pYMZCprVxDH
+#/jLhCEV953kxRHqohs5DAsvNyLWaE33H0/717aKXTT/hlFUJhGMCy1af4e4OS3Xd
+#UY5aubAnMuMT0FxSTUxxpx7rwapMYyW6JGDge2MxfyHkSeJ1qeWUcEw8srNHGtSw
+#qfVkpUyN4YDEJfmmvm1x0TYnhSuei51f0riYvYXaMELlpsUbYWknWuxkLZyFqt8X
+#ALP/Z1tuT0Pz1xGwJ0bXSpYK8xH6AuL+uMVfBrBpg3ciepDb9SQevvNrXZTXE84Y
+#wfWmhj+32+ozKCRAw9v9zGeUH0HbTUr8pAuJb2K28NBFhAw9NLu2khLTmJc9f81V
+#38mHdVBAdVnB0x/d7A120jqkch1Nz7aRbsFBpJ3gUEPfp+XFcs0KGo4NmiKkksvB
+#jz72OXxygZ4d3fzKbxFyxHbRBt7dI9nBv61EL/uitXXvzb8fDnb2DZEJqp13gRsG
+#x50VWWCStDNBSmYwx4SGBKHeZoAV4oTvWiAZhIPxhRrFI9R/F1atTFSwhY5L4rzy
+#WCKBVwUIxM3o6AthJ6h6vtxZ6jhFIOV99tBHnN3KDaSsgmxKZXfMMHYQvzgyy5uQ
+#PijSkgq3GOngCibBVi1mf0ZLQPhiF4YyCpJB/63pSAazMmJBLI05GPrISCnWB6k4
+#Bo0d5KPt/A0GCGbEI2N3IuF/nLVaXJPJD4QGxkFkxStfMgKnSOaQVM+/Szky9KqT
+#8reEqhyNDjFHm+82KmVyt+5Nkv4nI9uR66GP+aT/modHynlMB7boc8JEUHUyaHaB
+#Uj02T6B/8qbNGtbrqCPzfO2/kZ9k2jS+P9Nzs5EpkGVkZq+mabhT9w2xoML+pI7B
+#p4COmT1xz2JntvcqQoyBZfc2iqynsD3cmU+HkgX58STvB7GnKqJiG4o5+j3FR6Tk
+#BsbEiIycdyEh3lqgj6U9jmggyG1I46gvAxLatK5NEvlR699FAX2IITgF/h9lJasF
+#ya6s8RU58C7dGskcTSVzy8pM6822qcGXIVeDFcdrSSqW7dTtv4z/1/k+/CvNUAKO
+#RyK0SSe4h3wRcoGxx1gT6F1nuu8aWqY2iwY8w2WbyhU1WKbqBk1ijLnP0AAHLDk+
+#VFdthoiXyQxFU1e29niW/BAtX2yTlTNIYGZvuhkdrMDY2wAAAAAAAAAAAAAAAAAA
+#AAAAAAAAAAAAAAAECxcdICYsMg==
 #-----END ML-DSA-87 SIGNATURE-----
 #-----BEGIN SIGNATURE-----
-#MIGHAkFWdEyfQ9fpwGh2fAwwMbFzI99KAQ5GY4yoX2K6FobRjnNlfswHeyZO7Gi+
-#eZpRldpoWoEh1IFBfaAHG0ZWRFKIgQJCAMqyNmR8h4EX/ZdhFaJ3dvqGs3IMtXOD
-#Rnc637RhptRaWtWa0D9FOlL3sirgGH0DYy8eHY+IqtHDlhfSv8Iym4D6
+#MIGGAkFCNTFTFZplsKPbRg37FvkuvoIbSO4hUNHQ/Q4qb9RXLEat4A2ma9szy70k
+#3qO/h+PxibfED39Buo0Tbzho5MpP9QJBUnjVl8fZ888AgNEwx0KLt3Z+PNWkV26G
+#QwY9yhxfheZaC9Xy/7TPDpNunuSQ9yFRJgDEWqiNFOERxupUGUkIJiw=
 #-----END SIGNATURE-----
